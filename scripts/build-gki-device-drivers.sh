@@ -6,6 +6,7 @@ donor=$(realpath "$2")
 out=$(realpath "$3")
 prebuilt=$(realpath "$4")
 stage=$(realpath -m "$5")
+stock=$(realpath "${6:?missing pinned WALT and CPUFreq source tree}")
 release=$(sed -n 's/^kernel_release=//p' "$prebuilt/gki-info.txt")
 test -n "$release"
 
@@ -14,23 +15,17 @@ test -n "$release"
 drivers="$out/device-driver-sources"
 walt="$src/kernel/sched/walt"
 mkdir -p "$drivers"/{soc,dcvs,idle,performance,thermal,include} "$walt"
-cp -a "$donor/kernel/sched/walt/." "$drivers/walt/"
+cp -a "$stock/kernel/sched/walt/." "$walt/"
+sed -i 's|#define TRACE_INCLUDE_PATH /root/meizu20/.*|#define TRACE_INCLUDE_PATH ../../kernel/sched/walt|' \
+    "$walt/trace.h" "$walt/perf_trace_counters.h"
+
 cp "$donor"/drivers/soc/qcom/{cmd-db.c,rpmh.c,rpmh-rsc.c,rpmh-internal.h,trace-rpmh.h,msm_performance.c} "$drivers/soc/"
 cp "$donor"/drivers/soc/qcom/dcvs/*.{c,h} "$drivers/dcvs/"
 cp "$donor"/drivers/cpuidle/governors/{qcom-lpm*,qcom-cluster-lpm.c,trace-*lpm.h} "$drivers/idle/"
 sed -i '\|^#include <trace/hooks/pm_domain\.h>$|d' "$drivers/idle/qcom-cluster-lpm.c"
-cp "$donor"/drivers/{perf/qcom_llcc_pmu.c,cpufreq/qcom-cpufreq-hw.c} "$drivers/performance/"
+cp "$donor/drivers/perf/qcom_llcc_pmu.c" "$stock/drivers/cpufreq/qcom-cpufreq-hw.c" "$drivers/performance/"
 cp "$donor"/drivers/thermal/qcom/{msm_lmh_dcvs,thermal_pause}.c "$drivers/thermal/"
 
-# Google GKI lacks the shared-rail CPUFreq core ops from LTS 4442b9830.
-# Revert only its module changes in staging, retaining later donor fixes.
-if grep -q 'cpufreq_register_real_freq_ops' "$drivers/performance/qcom-cpufreq-hw.c"; then
-    patch --batch --forward --fuzz=0 --no-backup-if-mismatch -d "$drivers" -p1 \
-        < "$(dirname "$0")/gki-stock-cpufreq.patch"
-fi
-cp -a "$drivers/walt/." "$walt/"
-sed -i 's|#define TRACE_INCLUDE_PATH /root/meizu20/.*|#define TRACE_INCLUDE_PATH ../../kernel/sched/walt|' \
-    "$walt/trace.h" "$walt/perf_trace_counters.h"
 
 printf '%s\n' 'obj-m += soc/ dcvs/ idle/ performance/ thermal/' >"$drivers/Kbuild"
 printf '%s\n' 'obj-m += cmd-db.o qcom_rpmh.o msm_performance.o' \
@@ -43,8 +38,9 @@ printf '%s\n' 'obj-m += msm_lmh_dcvs.o thermal_pause.o' >"$drivers/thermal/Kbuil
 
 # Stage private device interfaces and the RPMh headers shared by the rebuilt
 # RPMh and DCVS modules. The compiler uses Google's core kernel headers.
+install -D "$stock/include/linux/sched/walt.h" "$drivers/include/linux/sched/walt.h"
 for header in dt-bindings/soc/qcom,rpmh-rsc.h \
-    linux/sched/walt.h linux/scmi_memlat.h linux/scmi_plh.h linux/scmi_pmu.h linux/thermal_pause.h \
+    linux/scmi_memlat.h linux/scmi_plh.h linux/scmi_pmu.h linux/thermal_pause.h \
     soc/qcom/dcvs.h soc/qcom/msm_performance.h soc/qcom/of_common.h soc/qcom/pmu_lib.h \
     soc/qcom/qcom_llcc_pmu.h soc/qcom/rpmh.h; do
     install -D "$donor/include/$header" "$drivers/include/$header"
