@@ -14,10 +14,7 @@ test -n "$release"
 drivers="$out/device-driver-sources"
 walt="$src/kernel/sched/walt"
 mkdir -p "$drivers"/{soc,dcvs,idle,performance,thermal,include} "$walt"
-cp -a "$donor/kernel/sched/walt/." "$walt/"
-sed -i 's|#define TRACE_INCLUDE_PATH /root/meizu20/.*|#define TRACE_INCLUDE_PATH ../../kernel/sched/walt|' \
-    "$walt/trace.h" "$walt/perf_trace_counters.h"
-
+cp -a "$donor/kernel/sched/walt/." "$drivers/walt/"
 cp "$donor"/drivers/soc/qcom/{cmd-db.c,rpmh.c,rpmh-rsc.c,rpmh-internal.h,trace-rpmh.h,msm_performance.c} "$drivers/soc/"
 cp "$donor"/drivers/soc/qcom/dcvs/*.{c,h} "$drivers/dcvs/"
 cp "$donor"/drivers/cpuidle/governors/{qcom-lpm*,qcom-cluster-lpm.c,trace-*lpm.h} "$drivers/idle/"
@@ -25,6 +22,15 @@ sed -i '\|^#include <trace/hooks/pm_domain\.h>$|d' "$drivers/idle/qcom-cluster-l
 cp "$donor"/drivers/{perf/qcom_llcc_pmu.c,cpufreq/qcom-cpufreq-hw.c} "$drivers/performance/"
 cp "$donor"/drivers/thermal/qcom/{msm_lmh_dcvs,thermal_pause}.c "$drivers/thermal/"
 
+# Google GKI lacks the shared-rail CPUFreq core ops from LTS 4442b9830.
+# Revert only its module changes in staging, retaining later donor fixes.
+if grep -q 'cpufreq_register_real_freq_ops' "$drivers/performance/qcom-cpufreq-hw.c"; then
+    patch --batch --forward --fuzz=0 --no-backup-if-mismatch -d "$drivers" -p1 \
+        < "$(dirname "$0")/gki-stock-cpufreq.patch"
+fi
+cp -a "$drivers/walt/." "$walt/"
+sed -i 's|#define TRACE_INCLUDE_PATH /root/meizu20/.*|#define TRACE_INCLUDE_PATH ../../kernel/sched/walt|' \
+    "$walt/trace.h" "$walt/perf_trace_counters.h"
 
 printf '%s\n' 'obj-m += soc/ dcvs/ idle/ performance/ thermal/' >"$drivers/Kbuild"
 printf '%s\n' 'obj-m += cmd-db.o qcom_rpmh.o msm_performance.o' \
