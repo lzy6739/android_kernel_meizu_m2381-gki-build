@@ -242,8 +242,6 @@ def build_outtree(args) -> None:
     sa_root = pathlib.Path(__file__).resolve().parent / "standalone"
     if only_set is None and sa_root.is_dir():
         sa_list = ["eusb2", "panel_regulator", "tmecom", "ice", "soc_usb", "drm_dp", "geni", "ufs", "dwc3"]
-        if getattr(args, "with_walt", False):
-            sa_list = ["walt"] + sa_list
         for sa_name in sa_list:
             if (sa_root / sa_name).is_dir():
                 sa_dir = sa_root / sa_name
@@ -437,7 +435,6 @@ def main():
     b.add_argument("--clang-bin", default="", help="Optional path to AOSP Clang bin directory")
     b.add_argument("--jobs", type=int, default=os.cpu_count() or 8)
     b.add_argument("--only", default="", help="Comma-separated subset of modules to build (e.g. audio,display,gpu)")
-    b.add_argument("--with-walt", action="store_true", help="Also build standalone/walt (sched-walt.ko) for pure GKI")
 
     s = sub.add_parser("build-standalone", help="Build standalone GKI bridge drivers")
     s.add_argument("--kernel-src", required=True)

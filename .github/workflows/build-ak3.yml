@@ -513,27 +513,6 @@ jobs:
       - name: Prepare host build dependencies and mkbootimg
         run: bash gki-build/.github/scripts/prepare-ak3-host.sh
 
-      - name: Checkout ACK 6.18-lts (headers & in-tree drivers)
-        uses: actions/checkout@v4
-        with:
-          repository: meizu20-m2381/android_kernel_meizu_m2381-ack-6.18-lts
-          ref: ${{ needs.check-changes.outputs.kernel_ref }}
-          path: ack-6.18-lts
-          fetch-depth: 1
-
-      # Parent of 4442b9830, before WALT and EPSS required private CPUFreq ops.
-      - name: Checkout stock GKI-compatible WALT and Qualcomm CPUFreq
-        uses: actions/checkout@v4
-        with:
-          repository: meizu20-m2381/android_kernel_meizu_m2381-ack-6.18-lts
-          ref: 463f64d47c06a2acdd418d16d87160e582679861
-          path: gki-walt-cpufreq
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /kernel/sched/walt/
-            /include/linux/sched/walt.h
-            /drivers/cpufreq/qcom-cpufreq-hw.c
-
       - name: Checkout out-of-tree modules
         uses: actions/checkout@v4
         with:
@@ -783,7 +762,7 @@ jobs:
           export LIBCLANG_PATH="$GKI_CLANG_BIN/../lib"
           export LD_LIBRARY_PATH="$GKI_RUST_BIN/../lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           bash gki-build/scripts/build-gki-device-drivers.sh \
-            google-ack ack-6.18-lts out-google-bakasu prebuilt-gki stage-intree gki-walt-cpufreq
+            google-ack gki-build/gki-drivers out-google-bakasu prebuilt-gki stage-intree
 
       - name: Build out-of-tree & standalone modules for GKI
         working-directory: ${{ env.BUILD_ROOT }}

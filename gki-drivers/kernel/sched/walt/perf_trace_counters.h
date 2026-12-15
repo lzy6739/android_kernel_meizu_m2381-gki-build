@@ -232,7 +232,7 @@ TRACE_EVENT(sched_switch_ctrs_cfg,
 
 #endif
 #undef TRACE_INCLUDE_PATH
-#define TRACE_INCLUDE_PATH .
+#define TRACE_INCLUDE_PATH ../../kernel/sched/walt
 
 #undef TRACE_INCLUDE_FILE
 #define TRACE_INCLUDE_FILE perf_trace_counters

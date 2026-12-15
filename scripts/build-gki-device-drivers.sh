@@ -6,7 +6,7 @@ donor=$(realpath "$2")
 out=$(realpath "$3")
 prebuilt=$(realpath "$4")
 stage=$(realpath -m "$5")
-stock=$(realpath "${6:?missing pinned WALT and CPUFreq source tree}")
+stock=$(realpath "${6:-$donor}")
 release=$(sed -n 's/^kernel_release=//p' "$prebuilt/gki-info.txt")
 test -n "$release"
 
