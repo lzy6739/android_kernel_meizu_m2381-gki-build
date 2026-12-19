@@ -10453,7 +10453,7 @@ static int __ufshcd_wl_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 	 */
 	ret = ufshcd_hold_checked(hba);
 	if (ret) {
-		hba->pm_op_in_progress = false;
+		WRITE_ONCE(hba->pm_op_in_progress, false);
 		return ret;
 	}
 	hba->clk_gating.is_suspended = true;
