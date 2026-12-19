@@ -1843,7 +1843,8 @@ static void ufs_qcom_set_caps(struct ufs_hba *hba)
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
 
 	hba->caps |= UFSHCD_CAP_CLK_GATING | UFSHCD_CAP_HIBERN8_WITH_CLK_GATING;
-	/* GKI 6.18.32: disable clk scaling & vdd-hba runtime power collapse to prevent doorbell/gdsc -110 hangs */
+	/* Enable clk scaling/devfreq (matches upstream ufs-qcom); keep rpm_lvl=LVL_0 to avoid vdd-hba gdsc -110 hangs. */
+	hba->caps |= UFSHCD_CAP_CLK_SCALING | UFSHCD_CAP_WB_WITH_CLK_SCALING;
 	hba->caps |= UFSHCD_CAP_AUTO_BKOPS_SUSPEND;
 	hba->caps |= UFSHCD_CAP_WB_EN;
 	hba->rpm_lvl = UFS_PM_LVL_0;
