@@ -180,18 +180,22 @@ ui_print "  rollback: fastboot flash boot$SLOT $BACKUP_DIR/boot$SLOT.img (etc.)"
 ui_print " ";
 ui_print "=== [3/7] prepare ksud and the runtime hooks ===";
 KSUD=/data/adb/ksud;
+cp "$AKHOME/payload/ksud" "$WORK/ksud" &&
+  chmod 0755 "$WORK/ksud" || abort "stage ksud failed";
+BUNDLED_VERSION=$("$WORK/ksud" --version 2>/dev/null);
 KSUD_VERSION=$("$KSUD" --version 2>/dev/null);
-if printf '%s\n' "$KSUD_VERSION" | grep -Eq 'uapi: 6([^[:digit:]]|$)'; then
+BUNDLED_UAPI=$(printf '%s\n' "$BUNDLED_VERSION" | sed -n 's/.*uapi: \([0-9][0-9]*\).*/\1/p' | head -n 1);
+KSUD_UAPI=$(printf '%s\n' "$KSUD_VERSION" | sed -n 's/.*uapi: \([0-9][0-9]*\).*/\1/p' | head -n 1);
+if [ -n "$BUNDLED_UAPI" ] && [ "$KSUD_UAPI" = "$BUNDLED_UAPI" ]; then
+  rm -f "$WORK/ksud";
   ui_print "  kept $KSUD_VERSION";
 else
   if [ -f "$KSUD" ]; then
     cp -a "$KSUD" "$KSUD.bak-m2381-ak3" || abort "backup ksud failed";
   fi;
-  cp "$AKHOME/payload/ksud" "$WORK/ksud" &&
-    chmod 0755 "$WORK/ksud" || abort "stage ksud failed";
   chcon u:object_r:ksu_file:s0 "$WORK/ksud" 2>/dev/null || true;
   mv -f "$WORK/ksud" "$KSUD" || abort "install ksud failed";
-  ui_print "  installed bundled ksud (uapi 6)";
+  ui_print "  installed bundled $BUNDLED_VERSION";
 fi;
 
 ui_print " ";
