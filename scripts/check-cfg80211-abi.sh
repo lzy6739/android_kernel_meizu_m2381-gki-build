@@ -7,11 +7,28 @@ pahole=${PAHOLE:-pahole}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+# Parse each object once for both types, and run provider/driver in parallel.
+"$pahole" -F dwarf -C cfg80211_ops,wiphy "$provider" > "$work/provider.all" &
+pid_provider=$!
+"$pahole" -F dwarf -C cfg80211_ops,wiphy "$driver" > "$work/driver.all" &
+pid_driver=$!
+wait "$pid_provider"
+wait "$pid_driver"
+
+extract_struct() {
+    local src=$1 type=$2
+    awk -v hdr="struct ${type} {" '
+        $0 == hdr { in_block = 1 }
+        in_block { print }
+        in_block && /^};$/ { in_block = 0; found = 1 }
+        END { if (!found) exit 1 }
+    ' "$src"
+}
+
 for type in cfg80211_ops wiphy; do
-    "$pahole" -F dwarf -C "$type" "$provider" > "$work/provider"
-    "$pahole" -F dwarf -C "$type" "$driver" > "$work/driver"
-    grep -Fxq "struct $type {" "$work/provider"
-    grep -Fxq "struct $type {" "$work/driver"
+    extract_struct "$work/provider.all" "$type" > "$work/provider"
+    extract_struct "$work/driver.all" "$type" > "$work/driver"
     diff -u --label "cfg80211: $type" --label "Kiwi: $type" "$work/provider" "$work/driver"
 done
 echo "Kiwi and cfg80211 agree on struct cfg80211_ops and struct wiphy"
