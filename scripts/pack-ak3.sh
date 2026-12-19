@@ -191,7 +191,7 @@ PAYLOAD_ID=$(sha256sum < "$PL_DIR/SHA256SUMS")
 PAYLOAD_ID=${PAYLOAD_ID%% *}
 
 echo "==> [3/5] Building boot.img (header v4, cmdline embedded)"
-BOOT_CMDLINE="loglevel=4 audit_backlog_limit=2000 log_buf_len=2M firmware_class.path=/vendor/firmware,/vendor/firmware_mnt/image sysctl.kernel.firmware_config.force_sysfs_fallback=1 deferred_probe_timeout=24 mitigations=off qcom_scm.download_mode=mini sched_proxy_exec=0 rcutree.enable_rcu_lazy=1"
+BOOT_CMDLINE="loglevel=7 audit_backlog_limit=2000 log_buf_len=2M firmware_class.path=/vendor/firmware,/vendor/firmware_mnt/image sysctl.kernel.firmware_config.force_sysfs_fallback=1 deferred_probe_timeout=24 mitigations=off qcom_scm.download_mode=mini sched_proxy_exec=0 rcutree.enable_rcu_lazy=1"
 BOOT_CMDLINE="$BOOT_CMDLINE androidboot.m2381_kernel=$MODE androidboot.m2381_payload=$PAYLOAD_ID"
 AK_DIR="$WORK_DIR/ak3"
 mkdir -p "$AK_DIR/images" "$AK_DIR/payload"
@@ -286,6 +286,7 @@ fi
 install -m 0755 "$KSUD_BIN" "$AK_DIR/payload/ksud"
 install -m 0755 "$REPO_ROOT/runtime/00-m2381-618-loader.sh" "$AK_DIR/payload/00-m2381-618-loader.sh"
 install -m 0755 "$REPO_ROOT/runtime/00-m2381-payload-cleanup.sh" "$AK_DIR/payload/00-m2381-payload-cleanup.sh"
+install -m 0755 "$REPO_ROOT/runtime/00-m2381-loglevel.sh" "$AK_DIR/payload/00-m2381-loglevel.sh"
 install -m 0644 "$REPO_ROOT/ak3/init.m2381-gki.rc" "$AK_DIR/payload/init.m2381-gki.rc"
 
 sed -e "s/@RELEASE@/$KERNEL_RELEASE/g" -e "s/@PAYLOAD_ID@/$PAYLOAD_ID/g" \

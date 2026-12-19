@@ -160,7 +160,7 @@ m2381_verify_payload() (
     sha256sum -c SHA256SUMS >/dev/null;
 )
 m2381_verify_payload "$PAYLOAD_STAGE" || abort "payload verification failed";
-for file in ksud init.m2381-gki.rc 00-m2381-618-loader.sh 00-m2381-payload-cleanup.sh; do
+for file in ksud init.m2381-gki.rc 00-m2381-618-loader.sh 00-m2381-payload-cleanup.sh 00-m2381-loglevel.sh; do
   [ -s "$AKHOME/payload/$file" ] || abort "missing payload/$file";
 done;
 ui_print "  verified $(wc -l < "$PAYLOAD_STAGE/modules.load") runtime modules";
@@ -250,6 +250,11 @@ CLEANUP_STAGE=$(mktemp /data/adb/boot-completed.d/.m2381-cleanup.XXXXXX) || abor
 cp -f "$AKHOME/payload/00-m2381-payload-cleanup.sh" "$CLEANUP_STAGE" &&
   chmod 0755 "$CLEANUP_STAGE" &&
   mv -f "$CLEANUP_STAGE" "$CLEANUP" || abort "activate cleanup hook failed";
+LOGLEVEL=/data/adb/boot-completed.d/00-m2381-loglevel.sh;
+LOGLEVEL_STAGE=$(mktemp /data/adb/boot-completed.d/.m2381-loglevel.XXXXXX) || abort "cannot stage loglevel hook";
+cp -f "$AKHOME/payload/00-m2381-loglevel.sh" "$LOGLEVEL_STAGE" &&
+  chmod 0755 "$LOGLEVEL_STAGE" &&
+  mv -f "$LOGLEVEL_STAGE" "$LOGLEVEL" || abort "activate loglevel hook failed";
 rm -rf "$WORK" || abort "remove temporary payload files failed";
 sync || abort "sync active payload and hook failed";
 ui_print "  active payload: $PAYLOAD";
