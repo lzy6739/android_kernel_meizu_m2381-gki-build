@@ -19,7 +19,7 @@ on:
       gki_build_id:
         description: "Google CI android17-6.18 KMI 6 build ID for Image and signed system_dlkm"
         required: false
-        default: "17093686"
+        default: "17263527"
       bakasu_ref:
         description: "BakaSU ref for userspace tools and GKI LKM (empty uses the ACK snapshot)"
         required: false
@@ -39,7 +39,7 @@ on:
 env:
   NDK_VER: android-ndk-r29
   MKBOOTIMG_REF: d2bb0af5ba6d3198a3e99529c97eda1be0b5a093
-  GKI_BUILD_ID: ${{ inputs.gki_build_id || '17093686' }}
+  GKI_BUILD_ID: ${{ inputs.gki_build_id || '17263527' }}
   GKI_BINDGEN_VERSION: "0.72.1"
   BUILD_ROOT: /mnt/m2381
   KBUILD_BUILD_USER: "build-user"
