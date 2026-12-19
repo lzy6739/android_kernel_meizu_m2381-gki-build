@@ -46,6 +46,7 @@ env:
   KBUILD_BUILD_HOST: "build-host"
   CCACHE_COMPRESS: "true"
   CCACHE_COMPRESSLEVEL: "1"
+  CCACHE_COMPILERCHECK: "content"
   CCACHE_DIR: ${{ github.workspace }}/.ccache
 
 jobs:
