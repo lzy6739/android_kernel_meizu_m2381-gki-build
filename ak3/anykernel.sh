@@ -50,6 +50,77 @@ m2381_backup() {
   ui_print "  backup  $part$SLOT -> $BACKUP_DIR/$part$SLOT.img";
 }
 
+m2381_be64_dec() {
+  local hex;
+  hex=$(od -An -tx1 -j "$2" -N 8 "$1" 2>/dev/null | tr -d " \n");
+  [ "${#hex}" = 16 ] || return 1;
+  printf "%d\n" "0x$hex";
+}
+
+m2381_be64_esc() {
+  local h i=0 out="";
+  h=$(printf "%016x" "$1");
+  while [ "$i" -lt 16 ]; do
+    out="${out}\\x$(echo "$h" | cut -c$((i+1))-$((i+2)))";
+    i=$((i+2));
+  done;
+  printf "%s" "$out";
+}
+
+m2381_write_boot() {
+  local img="$1" blk="/dev/block/by-name/boot$SLOT" src="$AKHOME/images/$1";
+  local img_sz part_sz ftr_off vb_off vb_sz tgt_off vb_save ftr_save magic esc;
+  [ -f "$src" ] || abort "missing images/$img in package";
+  [ -b "$blk" ] || abort "boot$SLOT block device not found";
+  img_sz=$(wc -c < "$src") || abort "stat images/$img failed";
+  part_sz=$(blockdev --getsize64 "$blk" 2>/dev/null || echo 0);
+  vb_save="";
+  ftr_save="";
+  if [ "$part_sz" -ge 1048576 ]; then
+    ftr_off=$((part_sz - 64));
+    ftr_save="$WORK/boot.avbf";
+    dd if="$blk" of="$ftr_save" bs=64 skip=$((ftr_off / 64)) count=1 2>/dev/null || true;
+    magic=$(od -An -tx1 -j 0 -N 4 "$ftr_save" 2>/dev/null | tr -d " \n");
+    if [ "$magic" = "41564266" ]; then
+      vb_off=$(m2381_be64_dec "$ftr_save" 20) || vb_off=0;
+      vb_sz=$(m2381_be64_dec "$ftr_save" 28) || vb_sz=0;
+      if [ "$vb_off" -ge 4096 ] && [ "$vb_sz" -ge 256 ] && [ $((vb_off + vb_sz)) -le "$ftr_off" ]; then
+        vb_save="$WORK/boot.avb0";
+        dd if="$blk" of="$vb_save" bs=1 skip="$vb_off" count="$vb_sz" 2>/dev/null || vb_save="";
+        if [ -n "$vb_save" ]; then
+          magic=$(od -An -tx1 -j 0 -N 4 "$vb_save" 2>/dev/null | tr -d " \n");
+          [ "$magic" = "41564230" ] || vb_save="";
+        fi;
+      fi;
+    fi;
+  fi;
+  dd if="$src" of="$blk" bs=1048576 || abort "write boot$SLOT failed";
+  if [ -n "$vb_save" ]; then
+    tgt_off="$vb_off";
+    if [ "$img_sz" -gt "$tgt_off" ]; then
+      tgt_off=$(((img_sz + 4095) / 4096 * 4096));
+      [ "$tgt_off" -lt 46891008 ] && [ $((46891008 + vb_sz)) -le "$ftr_off" ] && tgt_off=46891008;
+      [ $((tgt_off + vb_sz)) -le "$ftr_off" ] || abort "boot$SLOT image too large to keep AVB0";
+      esc=$(m2381_be64_esc "$tgt_off");
+      printf "%b" "$esc" | dd of="$ftr_save" bs=1 seek=12 conv=notrunc 2>/dev/null || abort "update AVBf orig_size failed";
+      printf "%b" "$esc" | dd of="$ftr_save" bs=1 seek=20 conv=notrunc 2>/dev/null || abort "update AVBf vbmeta_off failed";
+      ui_print "  relocated AVB0: $vb_off -> $tgt_off";
+    fi;
+    dd if="$vb_save" of="$blk" bs=1 seek="$tgt_off" conv=notrunc 2>/dev/null || abort "restore AVB0 failed";
+    dd if="$ftr_save" of="$blk" bs=64 seek=$((ftr_off / 64)) count=1 conv=notrunc 2>/dev/null || abort "restore AVBf failed";
+    sync || abort "sync boot$SLOT failed";
+    dd if="$blk" of="$WORK/chk.avb0" bs=1 skip="$tgt_off" count=4 2>/dev/null || abort "verify AVB0 read failed";
+    dd if="$blk" of="$WORK/chk.avbf" bs=64 skip=$((ftr_off / 64)) count=1 2>/dev/null || abort "verify AVBf read failed";
+    [ "$(od -An -tx1 -j 0 -N 4 "$WORK/chk.avb0" 2>/dev/null | tr -d " \n")" = "41564230" ] || abort "AVB0 verify failed on boot$SLOT";
+    [ "$(od -An -tx1 -j 0 -N 4 "$WORK/chk.avbf" 2>/dev/null | tr -d " \n")" = "41564266" ] || abort "AVBf verify failed on boot$SLOT";
+    ui_print "  preserved AVB0 ($vb_sz B @ $tgt_off) + AVBf";
+  else
+    sync || abort "sync boot$SLOT failed";
+    ui_print "  WARNING: no valid AVB0/AVBf found on boot$SLOT before write";
+  fi;
+  ui_print "  flashed images/$img -> $blk";
+}
+
 m2381_write() {
   local img="$1" part="$2" blk="/dev/block/by-name/$2$SLOT";
   [ -f "$AKHOME/images/$img" ] || abort "missing images/$img in package";
@@ -162,7 +233,7 @@ m2381_write init_boot.img init_boot;
 ui_print " ";
 ui_print "=== [7/7] flash vendor_boot$SLOT + boot$SLOT ===";
 m2381_write vendor_boot.img vendor_boot;
-m2381_write boot.img boot;
+m2381_write_boot boot.img;
 
 # Retain the installed payload until all four images have been written.
 if [ -e "$PAYLOAD" ] || [ -L "$PAYLOAD" ]; then
