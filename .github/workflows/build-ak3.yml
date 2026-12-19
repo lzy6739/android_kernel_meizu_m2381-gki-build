@@ -368,7 +368,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-lts-v3-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ github.sha }}-${{ needs.check-changes.outputs.ccache_week }}
+          key: ccache-lts-v3-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.check-changes.outputs.ccache_week }}
           restore-keys: |
             ccache-lts-v3-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-
             ccache-lts-v3-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-
@@ -673,7 +673,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-gki-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-gki${{ env.GKI_BUILD_ID }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.tools.outputs.bakasu_ref }}-${{ github.sha }}-${{ needs.check-changes.outputs.ccache_week }}
+          key: ccache-gki-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-gki${{ env.GKI_BUILD_ID }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.tools.outputs.bakasu_ref }}-${{ needs.check-changes.outputs.ccache_week }}
           restore-keys: |
             ccache-gki-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-gki${{ env.GKI_BUILD_ID }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.tools.outputs.bakasu_ref }}-
             ccache-gki-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-
