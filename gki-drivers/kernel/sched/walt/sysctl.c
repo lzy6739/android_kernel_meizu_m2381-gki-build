@@ -763,16 +763,16 @@ int sched_updown_migrate_handler(const struct ctl_table *table, int write,
 
 	mutex_lock(&sysctl_cgroup_mutex);
 
-	if (use_cgroup_margin == 1) {
-		ret = -EINVAL;
-		goto unlock_mutex;
-	}
-	use_cgroup_margin = 2;
-
 	if (!write) {
 		tmp.maxlen = sizeof(int) * cap_margin_levels;
 		tmp.data = table->data;
 		ret = proc_dointvec(&tmp, write, buffer, lenp, ppos);
+		goto unlock_mutex;
+	}
+
+	if (use_cgroup_margin == 1) {
+		*ppos += *lenp;
+		ret = 0;
 		goto unlock_mutex;
 	}
 
@@ -806,6 +806,7 @@ int sched_updown_migrate_handler(const struct ctl_table *table, int write,
 	}
 
 	/* all things checkout update the value */
+	use_cgroup_margin = 2;
 	for (i = 0; i < cap_margin_levels; i++)
 		data[i] = val[i];
 
@@ -834,12 +835,6 @@ int sched_cgroup_updown_migrate_handler(const struct ctl_table *table, int write
 	unsigned int cgroup, cluster;
 
 	mutex_lock(&sysctl_cgroup_mutex);
-
-	if (use_cgroup_margin == 2) {
-		ret = -EINVAL;
-		goto unlock_mutex;
-	}
-	use_cgroup_margin = 1;
 
 	if (!write) {
 		tmp.maxlen = sizeof(int) * NUM_UPDOWN_SETTINGS;
@@ -908,6 +903,7 @@ int sched_cgroup_updown_migrate_handler(const struct ctl_table *table, int write
 	}
 
 	/* all things checkout update the value */
+	use_cgroup_margin = 1;
 	for (i = 0; i < NUM_UPDOWN_SETTINGS; i++)
 		data[i] = val[i];
 
@@ -968,16 +964,16 @@ int sched_updown_early_migrate_handler(const struct ctl_table *table, int write,
 
 	mutex_lock(&sysctl_cgroup_mutex);
 
-	if (use_cgroup_margin == 1) {
-		ret = -EINVAL;
-		goto unlock_mutex;
-	}
-	use_cgroup_margin = 2;
-
 	if (!write) {
 		tmp.maxlen = sizeof(int) * cap_margin_levels;
 		tmp.data = table->data;
 		ret = proc_dointvec(&tmp, write, buffer, lenp, ppos);
+		goto unlock_mutex;
+	}
+
+	if (use_cgroup_margin == 1) {
+		*ppos += *lenp;
+		ret = 0;
 		goto unlock_mutex;
 	}
 
@@ -1010,6 +1006,7 @@ int sched_updown_early_migrate_handler(const struct ctl_table *table, int write,
 	}
 
 	/* all things checkout update the value */
+	use_cgroup_margin = 2;
 	for (i = 0; i < cap_margin_levels; i++)
 		data[i] = val[i];
 
