@@ -1,6 +1,6 @@
 # android_kernel_meizu_m2381-gki-build
 
-Build orchestration and fast parallel module loader for **Meizu 20 (M2381 / SM8550)**. GitHub Actions builds separate **ACK 6.18 LTS** and **official Google GKI** AnyKernel3 packages. The LTS kernel and all its modules are built from source. Userspace tools are built with Android NDK r29.
+Build orchestration and fast parallel module loader for **Meizu 20 (M2381 / SM8550)**. GitHub Actions builds separate **ACK 6.18 LTS** and **official Google GKI** AnyKernel3 packages. The LTS kernel and all its modules are built from source. Userspace tools are built with Android NDK r30.
 
 ## Repository Layout
 

@@ -37,7 +37,7 @@ on:
     - cron: "0 20 * * *" # Daily 04:00 CST (UTC+8)
 
 env:
-  NDK_VER: android-ndk-r29
+  NDK_VER: android-ndk-r30
   MKBOOTIMG_REF: d2bb0af5ba6d3198a3e99529c97eda1be0b5a093
   GKI_BUILD_ID: ${{ inputs.gki_build_id || '17263527' }}
   GKI_BINDGEN_VERSION: "0.72.1"
