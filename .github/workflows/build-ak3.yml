@@ -185,17 +185,11 @@ jobs:
           path: tools-bin
           key: tools-bin-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.NDK_VER }}-${{ steps.bakasu.outputs.fastmod_tree }}-${{ steps.bakasu.outputs.ref }}
 
-      - name: Cache & install Android NDK (${{ env.NDK_VER }})
+      - name: Install Android NDK (${{ env.NDK_VER }})
         if: steps.tools-cache.outputs.cache-hit != 'true'
-        id: ndk
-        uses: actions/cache@v4
-        with:
-          path: toolchain/${{ env.NDK_VER }}
-          key: ndk-${{ env.NDK_VER }}-v1
-      - if: steps.tools-cache.outputs.cache-hit != 'true' && steps.ndk.outputs.cache-hit != 'true'
         run: |
           mkdir -p toolchain
-          curl -fsSL "https://dl.google.com/android/repository/${{ env.NDK_VER }}-linux.zip" -o ndk.zip
+          curl -fsSL --retry 3 "https://dl.google.com/android/repository/${{ env.NDK_VER }}-linux.zip" -o ndk.zip
           unzip -q ndk.zip -d toolchain
           rm -f ndk.zip
 
@@ -243,6 +237,9 @@ jobs:
 
   build-lts:
     needs: [check-changes, tools]
+    permissions:
+      contents: read
+      actions: write
     if: github.event_name != 'workflow_dispatch' || (inputs.target || 'both') == 'both' || (inputs.target || 'both') == 'lts'
     runs-on: ubuntu-24.04
     env:
@@ -494,6 +491,16 @@ jobs:
         run: |
           printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$AK3_ZIP" | sha256sum --check
 
+      - name: Prune oldest ccache entries (protect toolchains)
+        if: steps.lts-ccache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_KEYS: |
+            ${{ steps.lts-ccache.outputs.cache-primary-key }}
+            ${{ steps.lts-ccache.outputs.cache-matched-key }}
+        run: python3 gki-build/.github/scripts/prune-ccache.py
+
       - name: Save LTS ccache
         if: steps.lts-ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -503,6 +510,9 @@ jobs:
 
   build-gki:
     needs: [check-changes, tools]
+    permissions:
+      contents: read
+      actions: write
     if: github.event_name != 'workflow_dispatch' || (inputs.target || 'both') == 'both' || (inputs.target || 'both') == 'gki'
     runs-on: ubuntu-24.04
     steps:
@@ -857,6 +867,16 @@ jobs:
           ARTIFACT_DIGEST: ${{ steps.upload-ak3.outputs.artifact-digest }}
         run: |
           printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$AK3_ZIP" | sha256sum --check
+
+      - name: Prune oldest ccache entries (protect toolchains)
+        if: steps.gki-ccache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_KEYS: |
+            ${{ steps.gki-ccache.outputs.cache-primary-key }}
+            ${{ steps.gki-ccache.outputs.cache-matched-key }}
+        run: python3 gki-build/.github/scripts/prune-ccache.py
 
       - name: Save GKI ccache
         if: steps.gki-ccache.outputs.cache-hit != 'true'
