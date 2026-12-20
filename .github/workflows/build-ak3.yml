@@ -369,10 +369,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-lts-v3-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.check-changes.outputs.ccache_week }}
+          key: ccache-lts-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.check-changes.outputs.ccache_week }}
           restore-keys: |
-            ccache-lts-v3-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-
-            ccache-lts-v3-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-
+            ccache-lts-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-
+            ccache-lts-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-
 
       - name: Setup LTS ccache wrapper
         run: |
@@ -674,10 +674,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-gki-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-gki${{ env.GKI_BUILD_ID }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.tools.outputs.bakasu_ref }}-${{ needs.check-changes.outputs.ccache_week }}
+          key: ccache-gki-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-${{ env.CCACHE_COMPILERCHECK }}-gki${{ env.GKI_BUILD_ID }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.tools.outputs.bakasu_ref }}-${{ needs.check-changes.outputs.ccache_week }}
           restore-keys: |
-            ccache-gki-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-gki${{ env.GKI_BUILD_ID }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.tools.outputs.bakasu_ref }}-
-            ccache-gki-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-
+            ccache-gki-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-${{ env.CCACHE_COMPILERCHECK }}-gki${{ env.GKI_BUILD_ID }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.tools.outputs.bakasu_ref }}-
+            ccache-gki-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-${{ env.CCACHE_COMPILERCHECK }}-
 
       - name: Setup GKI ccache wrapper
         run: |
