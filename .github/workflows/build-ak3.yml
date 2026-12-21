@@ -30,9 +30,16 @@ on:
         type: choice
         options:
           - both
+          - all
           - lts
+          - lts-debug
           - gki
         default: both
+      lts_no_autofdo:
+        description: "Build LTS without AutoFDO (for recording ETE trace data)"
+        required: false
+        type: boolean
+        default: false
   schedule:
     - cron: "0 20 * * *" # Daily 04:00 CST (UTC+8)
 
@@ -53,6 +60,7 @@ jobs:
 
   check-changes:
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     outputs:
       should_build: ${{ steps.decide.outputs.should_build }}
       cache_key: ${{ steps.shas.outputs.cache_key }}
@@ -60,6 +68,30 @@ jobs:
       modules_ref: ${{ steps.shas.outputs.modules_ref }}
       ccache_week: ${{ steps.shas.outputs.ccache_week }}
     steps:
+      - name: Record workflow options
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET: ${{ inputs.target || 'both' }}
+          LTS_NO_AUTOFDO: ${{ inputs.lts_no_autofdo || false }}
+          KERNEL_REF: ${{ inputs.kernel_ref || 'm2381/ack-6.18-lts' }}
+          MODULES_REF: ${{ inputs.modules_ref || 'oss/gki-6.18' }}
+          GKI_BUILD_ID: ${{ inputs.gki_build_id || '17263527' }}
+          BAKASU_REF: ${{ inputs.bakasu_ref || '(default)' }}
+        run: |
+          {
+            echo "### Workflow Options"
+            echo ""
+            echo "| Option | Value |"
+            echo "|---|---|"
+            echo "| \`event\` | \`${EVENT_NAME}\` |"
+            echo "| \`target\` | \`${TARGET}\` |"
+            echo "| \`lts_no_autofdo\` | \`${LTS_NO_AUTOFDO}\` |"
+            echo "| \`kernel_ref\` | \`${KERNEL_REF}\` |"
+            echo "| \`modules_ref\` | \`${MODULES_REF}\` |"
+            echo "| \`gki_build_id\` | \`${GKI_BUILD_ID}\` |"
+            echo "| \`bakasu_ref\` | \`${BAKASU_REF}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Resolve current HEAD SHAs
         id: shas
         env:
@@ -131,6 +163,7 @@ jobs:
     needs: check-changes
     if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     outputs:
       bakasu_ref: ${{ steps.bakasu.outputs.ref }}
     steps:
@@ -240,21 +273,36 @@ jobs:
     permissions:
       contents: read
       actions: write
-    if: github.event_name != 'workflow_dispatch' || (inputs.target || 'both') == 'both' || (inputs.target || 'both') == 'lts'
+    if: github.event_name != 'workflow_dispatch' || (inputs.target || 'both') == 'both' || (inputs.target || 'both') == 'all' || (inputs.target || 'both') == 'lts' || (inputs.target || 'both') == 'lts-debug'
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ (github.event_name != 'workflow_dispatch' || (inputs.target || 'both') == 'both' || (inputs.target || 'both') == 'all') && fromJSON('["lts","lts-debug"]') || (inputs.target == 'lts-debug' && fromJSON('["lts-debug"]') || fromJSON('["lts"]')) }}
     env:
       CLANG_TAG: clang-r639965
       CLANG_PREBUILT_REF: c85766b30cc6996057b3414cb30a8b2f0f98f75c
       RUSTUP_TOOLCHAIN: "1.100.0"
-      KCFLAGS: -mtune=cortex-a715
+      KCFLAGS: -mtune=cortex-a715 -mllvm -ml-inliner-skip-policy=if-caller-not-cold
       # Keep Rust line tables without duplicating bindgen types in LTS BTF.
       KRUSTFLAGS: -Ztune-cpu=cortex-a715 -Cdebuginfo=1
-      THINLTO_IMPORT_LIMIT: "20"
+      THINLTO_IMPORT_LIMIT: "40"
+      LTS_VARIANT: ${{ matrix.variant }}
+      LTS_NO_AUTOFDO: ${{ github.event_name == 'workflow_dispatch' && matrix.variant == 'lts' && inputs.lts_no_autofdo || 'false' }}
     steps:
       - name: Checkout gki-build
         uses: actions/checkout@v4
         with:
           path: gki-build
+
+      - name: Enable swap space
+        run: |
+          sudo fallocate -l 16G /swapfile-ci
+          sudo chmod 600 /swapfile-ci
+          sudo mkswap /swapfile-ci
+          sudo swapon /swapfile-ci
+          free -h
 
       - name: Prepare host build dependencies and mkbootimg
         run: bash gki-build/.github/scripts/prepare-ak3-host.sh cmake
@@ -366,10 +414,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-lts-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.check-changes.outputs.ccache_week }}
+          key: ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.check-changes.outputs.ccache_week }}
           restore-keys: |
-            ccache-lts-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-
-            ccache-lts-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-
+            ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-
+            ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-
 
       - name: Setup LTS ccache wrapper
         run: |
@@ -401,10 +449,26 @@ jobs:
           make -C ack-6.18-lts O="$PWD/out-kernel" gki_defconfig m2381_lts.config
           # The package uses the built-in C Binder. Rust remains enabled for ashmem.
           ./ack-6.18-lts/scripts/config --file out-kernel/.config -m CFG80211 -d ANDROID_BINDER_IPC_RUST
+          if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
+            ./ack-6.18-lts/scripts/config --file out-kernel/.config               -e KASAN -e KASAN_HW_TAGS -e KASAN_VMALLOC               -e UBSAN -e UBSAN_TRAP -e UBSAN_BOUNDS -e UBSAN_ARRAY_BOUNDS -e UBSAN_LOCAL_BOUNDS               -e PAGE_OWNER               -e INIT_ON_ALLOC_DEFAULT_ON               -e HARDENED_USERCOPY_DEFAULT_ON
+          fi
+          if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
+            ./ack-6.18-lts/scripts/config --file out-kernel/.config -d AUTOFDO_CLANG
+          fi
           make -C ack-6.18-lts O="$PWD/out-kernel" olddefconfig
           grep -Fxq 'CONFIG_RUST=y' out-kernel/.config
           grep -Fxq 'CONFIG_RUST_LTO_CLANG_THIN=y' out-kernel/.config
-          grep -Fxq 'CONFIG_AUTOFDO_CLANG=y' out-kernel/.config
+          if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
+            grep -Fxq 'CONFIG_KASAN=y' out-kernel/.config
+            grep -Fxq 'CONFIG_UBSAN=y' out-kernel/.config
+            grep -Fxq 'CONFIG_UBSAN_BOUNDS=y' out-kernel/.config
+            grep -Fxq 'CONFIG_PAGE_OWNER=y' out-kernel/.config
+          fi
+          if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
+            ! grep -Fxq 'CONFIG_AUTOFDO_CLANG=y' out-kernel/.config
+          else
+            grep -Fxq 'CONFIG_AUTOFDO_CLANG=y' out-kernel/.config
+          fi
           grep -Fxq 'CONFIG_ASHMEM=y' out-kernel/.config
           grep -Fxq 'CONFIG_ANDROID_BINDER_IPC=y' out-kernel/.config
           grep -Fxq 'CONFIG_CFI_ICALL_NORMALIZE_INTEGERS=y' out-kernel/.config
@@ -447,7 +511,11 @@ jobs:
         working-directory: ${{ env.BUILD_ROOT }}
         run: |
           REL="$(cat out-kernel/include/config/kernel.release)"
-          OUT_ZIP="$PWD/out/meizu20-ak3-lts-${REL}-full.zip"
+          SUFFIX=""
+          if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
+            SUFFIX="-noafdo"
+          fi
+          OUT_ZIP="$PWD/out/meizu20-ak3-${LTS_VARIANT:-lts}-${REL}${SUFFIX}-full.zip"
           ./gki-build/scripts/pack-ak3.sh \
             --mode lts \
             --kernel-image out-kernel/arch/arm64/boot/Image \
@@ -459,6 +527,9 @@ jobs:
             --ak3-template AnyKernel3 \
             --work-dir "$PWD/out-ak3-pack" \
             --out-zip "$OUT_ZIP"
+          if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
+            zip -j -9 "$OUT_ZIP" out-kernel/vmlinux
+          fi
           echo "release=$REL" >> "$GITHUB_OUTPUT"
           echo "zip=$OUT_ZIP" >> "$GITHUB_OUTPUT"
 
@@ -513,13 +584,22 @@ jobs:
     permissions:
       contents: read
       actions: write
-    if: github.event_name != 'workflow_dispatch' || (inputs.target || 'both') == 'both' || (inputs.target || 'both') == 'gki'
+    if: github.event_name != 'workflow_dispatch' || (inputs.target || 'both') == 'both' || (inputs.target || 'both') == 'all' || (inputs.target || 'both') == 'gki'
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     steps:
       - name: Checkout gki-build
         uses: actions/checkout@v4
         with:
           path: gki-build
+
+      - name: Enable swap space
+        run: |
+          sudo fallocate -l 16G /swapfile-ci
+          sudo chmod 600 /swapfile-ci
+          sudo mkswap /swapfile-ci
+          sudo swapon /swapfile-ci
+          free -h
 
       - name: Prepare host build dependencies and mkbootimg
         run: bash gki-build/.github/scripts/prepare-ak3-host.sh
@@ -889,6 +969,7 @@ jobs:
     needs: [check-changes, build-lts, build-gki]
     if: always() && github.event_name == 'schedule' && needs.check-changes.outputs.should_build == 'true' && needs.build-lts.result == 'success' && needs.build-gki.result == 'success'
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     steps:
       - run: echo "${{ needs.check-changes.outputs.cache_key }}" > .built-marker
       - uses: actions/cache/save@v4
