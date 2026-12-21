@@ -2,16 +2,23 @@
 set -euo pipefail
 provider=$1
 driver=$2
-# PAHOLE lets a caller pick a pahole that can read compressed DWARF sections.
+# PAHOLE lets a caller pick a pahole that can read compressed DWARF or BTF.
 pahole=${PAHOLE:-pahole}
+format=${PAHOLE_FORMAT:-dwarf}
+btf_base=${BTF_BASE:-}
+
+pahole_args=(-F "$format")
+if [[ "$format" == "btf" && -n "$btf_base" ]]; then
+    pahole_args+=(--btf_base "$btf_base")
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # Parse each object once for both types, and run provider/driver in parallel.
-"$pahole" -F dwarf -C cfg80211_ops,wiphy "$provider" > "$work/provider.all" &
+"$pahole" "${pahole_args[@]}" -C cfg80211_ops,wiphy "$provider" > "$work/provider.all" &
 pid_provider=$!
-"$pahole" -F dwarf -C cfg80211_ops,wiphy "$driver" > "$work/driver.all" &
+"$pahole" "${pahole_args[@]}" -C cfg80211_ops,wiphy "$driver" > "$work/driver.all" &
 pid_driver=$!
 wait "$pid_provider"
 wait "$pid_driver"
