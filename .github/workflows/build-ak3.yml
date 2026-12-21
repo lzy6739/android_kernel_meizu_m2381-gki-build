@@ -501,8 +501,8 @@ jobs:
       - name: Check Kiwi and cfg80211 layouts
         working-directory: ${{ env.BUILD_ROOT }}
         run: |
-          # Use BTF instead of decompressing ~544 MB of DWARF5 in kiwi_v2.ko.
-          PAHOLE=/usr/bin/pahole PAHOLE_FORMAT=btf BTF_BASE=out-kernel/vmlinux \
+          # Use the cached pahole v1.32 for BTF (system /usr/bin/pahole on Ubuntu is too old for kind 17).
+          PAHOLE="$PWD/toolchain/pahole/bin/pahole" PAHOLE_FORMAT=btf BTF_BASE=out-kernel/vmlinux \
             bash gki-build/scripts/check-cfg80211-abi.sh \
             out-kernel/net/wireless/cfg80211.ko \
             out-kernel/m2381-external/qcom/opensource/wlan/qcacld-3.0/kiwi_v2.ko
