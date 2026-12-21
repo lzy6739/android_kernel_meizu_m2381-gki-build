@@ -28,8 +28,8 @@ extract_struct() {
     awk -v hdr="struct ${type} {" '
         $0 == hdr { in_block = 1 }
         in_block { print }
-        in_block && /^};$/ { in_block = 0; found = 1 }
-        END { if (!found) exit 1 }
+        in_block && /^}( __attribute__\(.*\))?;$/ { in_block = 0; found = 1 }
+        END { if (!found) { print "error: struct not found in " FILENAME > "/dev/stderr"; exit 1 } }
     ' "$src"
 }
 
