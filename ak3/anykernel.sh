@@ -180,23 +180,55 @@ ui_print "  rollback: fastboot flash boot$SLOT $BACKUP_DIR/boot$SLOT.img (etc.)"
 ui_print " ";
 ui_print "=== [3/7] prepare ksud and the runtime hooks ===";
 KSUD=/data/adb/ksud;
+KSUD_BAK=/data/adb/ksud.bak-m2381-ak3;
+KSUD_HAD_ORIG=0;
+KSUD_REPLACED=0;
+INSTALL_OK=0;
+
+# Any failure from the ksud replacement until the final sync must put the
+# original ksud back. The backup lives in /data/adb so mv stays on one
+# filesystem and survives the later "rm -rf $WORK".
+m2381_on_exit() {
+  rc=$?;
+  if [ "$INSTALL_OK" = 1 ] || [ "$KSUD_REPLACED" != 1 ]; then
+    exit "$rc";
+  fi;
+  if [ "$KSUD_HAD_ORIG" = 1 ]; then
+    if mv -f "$KSUD_BAK" "$KSUD"; then
+      sync;
+      ui_print "  restored original $KSUD from $KSUD_BAK";
+    else
+      ui_print "  WARNING: could not restore $KSUD from $KSUD_BAK";
+    fi;
+  else
+    rm -f "$KSUD";
+    sync;
+    ui_print "  removed $KSUD (no original to restore)";
+  fi;
+  exit "$rc";
+}
+trap m2381_on_exit EXIT;
+
+# Always replace: no --version/uapi comparison and no keep-existing path.
+rm -f "$KSUD_BAK" || abort "remove stale ksud backup failed";
+if [ -f "$KSUD" ] || [ -L "$KSUD" ]; then
+  cp -a "$KSUD" "$KSUD_BAK" || abort "backup ksud failed";
+  KSUD_HAD_ORIG=1;
+  ui_print "  backed up $KSUD -> $KSUD_BAK";
+else
+  ui_print "  no existing $KSUD to back up";
+fi;
 cp "$AKHOME/payload/ksud" "$WORK/ksud" &&
   chmod 0755 "$WORK/ksud" || abort "stage ksud failed";
-BUNDLED_VERSION=$("$WORK/ksud" --version 2>/dev/null);
-KSUD_VERSION=$("$KSUD" --version 2>/dev/null);
-BUNDLED_UAPI=$(printf '%s\n' "$BUNDLED_VERSION" | sed -n 's/.*uapi: \([0-9][0-9]*\).*/\1/p' | head -n 1);
-KSUD_UAPI=$(printf '%s\n' "$KSUD_VERSION" | sed -n 's/.*uapi: \([0-9][0-9]*\).*/\1/p' | head -n 1);
-if [ -n "$BUNDLED_UAPI" ] && [ "$KSUD_UAPI" = "$BUNDLED_UAPI" ]; then
-  rm -f "$WORK/ksud";
-  ui_print "  kept $KSUD_VERSION";
-else
-  if [ -f "$KSUD" ]; then
-    cp -a "$KSUD" "$KSUD.bak-m2381-ak3" || abort "backup ksud failed";
-  fi;
-  chcon u:object_r:ksu_file:s0 "$WORK/ksud" 2>/dev/null || true;
-  mv -f "$WORK/ksud" "$KSUD" || abort "install ksud failed";
-  ui_print "  installed bundled $BUNDLED_VERSION";
-fi;
+chcon u:object_r:ksu_file:s0 "$WORK/ksud" 2>/dev/null || true;
+mv -f "$WORK/ksud" "$KSUD" || abort "install ksud failed";
+KSUD_REPLACED=1;
+[ -f "$KSUD" ] && [ ! -L "$KSUD" ] && [ -x "$KSUD" ] ||
+  abort "installed ksud is not a regular executable";
+BUNDLED_SHA=$(sha256sum < "$AKHOME/payload/ksud") || abort "hash bundled ksud failed";
+INSTALLED_SHA=$(sha256sum < "$KSUD") || abort "hash installed ksud failed";
+[ "${BUNDLED_SHA%% *}" = "${INSTALLED_SHA%% *}" ] || abort "installed ksud sha256 mismatch";
+ui_print "  installed bundled ksud (sha256 ${INSTALLED_SHA%% *})";
 
 ui_print " ";
 mkdir -p /data/adb/post-fs-data.d || abort "cannot create post-fs-data.d";
@@ -261,6 +293,8 @@ cp -f "$AKHOME/payload/00-m2381-loglevel.sh" "$LOGLEVEL_STAGE" &&
   mv -f "$LOGLEVEL_STAGE" "$LOGLEVEL" || abort "activate loglevel hook failed";
 rm -rf "$WORK" || abort "remove temporary payload files failed";
 sync || abort "sync active payload and hook failed";
+INSTALL_OK=1;
+trap - EXIT;
 ui_print "  active payload: $PAYLOAD";
 
 
