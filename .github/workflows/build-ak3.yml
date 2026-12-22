@@ -434,6 +434,7 @@ jobs:
             echo "CCACHE_BASEDIR=$BUILD_ROOT"
             echo "CCACHE_MAXSIZE=$CCACHE_MAXSIZE"
             echo "BUILD_JOBS=$BUILD_JOBS"
+            echo "CCACHE_BUILD_START=$(date +%s)"
           } >> "$GITHUB_ENV"
           ccache -z
 
@@ -573,22 +574,43 @@ jobs:
         run: |
           printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$AK3_ZIP" | sha256sum --check
 
+      - name: Decide whether to save LTS ccache
+        id: lts-ccache-save
+        if: (success() || failure()) && env.CCACHE_BUILD_START != '' && steps.lts-ccache.outputs.cache-hit != 'true'
+        env:
+          JOB_STATUS: ${{ job.status }}
+          PRIMARY_KEY: ${{ steps.lts-ccache.outputs.cache-primary-key }}
+          PARTIAL_SUFFIX: -partial-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          ELAPSED=$(( $(date +%s) - CCACHE_BUILD_START ))
+          echo "job.status=${JOB_STATUS} elapsed=${ELAPSED}s"
+          ccache -s || true
+          if [ "${JOB_STATUS}" = "success" ]; then
+            echo "should_save=true" >> "$GITHUB_OUTPUT"
+            echo "save_key=${PRIMARY_KEY}" >> "$GITHUB_OUTPUT"
+          elif [ "${ELAPSED}" -ge 1800 ] && [ -d "${CCACHE_DIR}" ] && [ -n "$(ls -A "${CCACHE_DIR}")" ]; then
+            echo "should_save=true" >> "$GITHUB_OUTPUT"
+            echo "save_key=${PRIMARY_KEY}${PARTIAL_SUFFIX}" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_save=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Prune oldest ccache entries (protect toolchains)
-        if: steps.lts-ccache.outputs.cache-hit != 'true'
+        if: (success() || failure()) && steps.lts-ccache-save.outputs.should_save == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           OWN_PREFIX: ccache-${{ matrix.variant }}-v4-
           KEEP_KEYS: |
-            ${{ steps.lts-ccache.outputs.cache-primary-key }}
+            ${{ steps.lts-ccache-save.outputs.save_key }}
         run: python3 gki-build/.github/scripts/prune-ccache.py
 
       - name: Save LTS ccache
-        if: steps.lts-ccache.outputs.cache-hit != 'true'
+        if: (success() || failure()) && steps.lts-ccache-save.outputs.should_save == 'true'
         uses: actions/cache/save@v4
         with:
           path: .ccache
-          key: ${{ steps.lts-ccache.outputs.cache-primary-key }}
+          key: ${{ steps.lts-ccache-save.outputs.save_key }}
 
   build-gki:
     needs: [check-changes, tools]
@@ -789,6 +811,7 @@ jobs:
             echo "CCACHE_BIN=$PWD/toolchain/ccache-bin"
             echo "CCACHE_BASEDIR=$BUILD_ROOT"
             echo "CCACHE_MAXSIZE=0.8G"
+            echo "CCACHE_BUILD_START=$(date +%s)"
           } >> "$GITHUB_ENV"
           ccache -z
 
@@ -959,22 +982,43 @@ jobs:
         run: |
           printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$AK3_ZIP" | sha256sum --check
 
+      - name: Decide whether to save GKI ccache
+        id: gki-ccache-save
+        if: (success() || failure()) && env.CCACHE_BUILD_START != '' && steps.gki-ccache.outputs.cache-hit != 'true'
+        env:
+          JOB_STATUS: ${{ job.status }}
+          PRIMARY_KEY: ${{ steps.gki-ccache.outputs.cache-primary-key }}
+          PARTIAL_SUFFIX: -partial-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          ELAPSED=$(( $(date +%s) - CCACHE_BUILD_START ))
+          echo "job.status=${JOB_STATUS} elapsed=${ELAPSED}s"
+          ccache -s || true
+          if [ "${JOB_STATUS}" = "success" ]; then
+            echo "should_save=true" >> "$GITHUB_OUTPUT"
+            echo "save_key=${PRIMARY_KEY}" >> "$GITHUB_OUTPUT"
+          elif [ "${ELAPSED}" -ge 1800 ] && [ -d "${CCACHE_DIR}" ] && [ -n "$(ls -A "${CCACHE_DIR}")" ]; then
+            echo "should_save=true" >> "$GITHUB_OUTPUT"
+            echo "save_key=${PRIMARY_KEY}${PARTIAL_SUFFIX}" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_save=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Prune oldest ccache entries (protect toolchains)
-        if: steps.gki-ccache.outputs.cache-hit != 'true'
+        if: (success() || failure()) && steps.gki-ccache-save.outputs.should_save == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           OWN_PREFIX: ccache-gki-v4-
           KEEP_KEYS: |
-            ${{ steps.gki-ccache.outputs.cache-primary-key }}
+            ${{ steps.gki-ccache-save.outputs.save_key }}
         run: python3 gki-build/.github/scripts/prune-ccache.py
 
       - name: Save GKI ccache
-        if: steps.gki-ccache.outputs.cache-hit != 'true'
+        if: (success() || failure()) && steps.gki-ccache-save.outputs.should_save == 'true'
         uses: actions/cache/save@v4
         with:
           path: .ccache
-          key: ${{ steps.gki-ccache.outputs.cache-primary-key }}
+          key: ${{ steps.gki-ccache-save.outputs.save_key }}
 
   save-cache:
     needs: [check-changes, build-lts, build-gki]
