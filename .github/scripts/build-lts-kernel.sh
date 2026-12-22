@@ -5,7 +5,6 @@ sed -i 's|#define TRACE_INCLUDE_PATH /root/meizu20/.*|#define TRACE_INCLUDE_PATH
   ack-6.18-lts/kernel/sched/walt/trace.h \
   ack-6.18-lts/kernel/sched/walt/perf_trace_counters.h
 
-export PATH="$CCACHE_BIN:$PWD/toolchain/${CLANG_TAG}/bin:$HOME/.cargo/bin:$PATH"
 export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-
 
 make -C ack-6.18-lts O="$PWD/out-kernel" rustavailable

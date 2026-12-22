@@ -60,7 +60,7 @@ jobs:
 
   check-changes:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 10
     outputs:
       should_build: ${{ steps.decide.outputs.should_build }}
       cache_key: ${{ steps.shas.outputs.cache_key }}
@@ -159,7 +159,7 @@ jobs:
     needs: check-changes
     if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
     outputs:
       bakasu_ref: ${{ steps.bakasu.outputs.ref }}
     steps:
@@ -239,13 +239,13 @@ jobs:
     permissions:
       contents: read
       actions: write
-    if: github.event_name != 'workflow_dispatch' || (inputs.target || 'both') == 'both' || (inputs.target || 'both') == 'all' || (inputs.target || 'both') == 'lts' || (inputs.target || 'both') == 'lts-debug'
+    if: github.event_name != 'workflow_dispatch' || inputs.target != 'gki'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ (github.event_name != 'workflow_dispatch' || (inputs.target || 'both') == 'both' || (inputs.target || 'both') == 'all') && fromJSON('["lts","lts-debug"]') || (inputs.target == 'lts-debug' && fromJSON('["lts-debug"]') || fromJSON('["lts"]')) }}
+        variant: ${{ (github.event_name == 'workflow_dispatch' && inputs.target == 'lts' && fromJSON('["lts"]')) || (github.event_name == 'workflow_dispatch' && inputs.target == 'lts-debug' && fromJSON('["lts-debug"]')) || fromJSON('["lts","lts-debug"]') }}
     env:
       CLANG_TAG: clang-r639965
       CLANG_PREBUILT_REF: c85766b30cc6996057b3414cb30a8b2f0f98f75c
@@ -285,7 +285,6 @@ jobs:
 
       - name: Download AOSP Clang
         if: steps.clang.outputs.cache-hit != 'true'
-        shell: bash
         run: |
           CLANG_DIR="toolchain/${{ env.CLANG_TAG }}"
           CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/${{ env.CLANG_PREBUILT_REF }}/${{ env.CLANG_TAG }}.tar.gz"
@@ -392,12 +391,18 @@ jobs:
             BUILD_JOBS="$(nproc)"
           fi
           {
-            echo "CCACHE_BIN=$PWD/toolchain/ccache-bin"
             echo "CCACHE_BASEDIR=$BUILD_ROOT"
             echo "CCACHE_MAXSIZE=$CCACHE_MAXSIZE"
             echo "BUILD_JOBS=$BUILD_JOBS"
             echo "CCACHE_BUILD_START=$(date +%s)"
           } >> "$GITHUB_ENV"
+          # GITHUB_PATH prepends entries: the last line written ends up first in PATH.
+          # Keep ccache-bin last so the clang wrapper shadows the real compiler.
+          {
+            echo "$HOME/.cargo/bin"
+            echo "$PWD/toolchain/${CLANG_TAG}/bin"
+            echo "$PWD/toolchain/ccache-bin"
+          } >> "$GITHUB_PATH"
           ccache -z
           CCACHE_DIR="$PWD/.ccache-oot" CCACHE_MAXSIZE=1.0G ccache -z
 
@@ -412,7 +417,6 @@ jobs:
           CCACHE_MAXSIZE: 1.0G
         run: |
           echo "LTS_OOT_BUILD_STARTED=1" >> "$GITHUB_ENV"
-          export PATH="$CCACHE_BIN:$PWD/toolchain/${{ env.CLANG_TAG }}/bin:$HOME/.cargo/bin:$PATH"
           python3 gki-build/build.py build-modules \
             --kernel-src ack-6.18-lts \
             --kernel-out out-kernel \
@@ -462,16 +466,11 @@ jobs:
           echo "release=$REL" >> "$GITHUB_OUTPUT"
           echo "zip=$OUT_ZIP" >> "$GITHUB_OUTPUT"
 
-      - name: Check packaged LTS module dependencies and CRCs
+      - name: Verify packaged LTS AK3 ZIP & modules
         working-directory: ${{ env.BUILD_ROOT }}
-        shell: bash
         run: |
           bash gki-build/scripts/check-ak3-modules.sh out-ak3-pack/vb/rd out-ak3-pack/payload-stage \
             "${{ steps.pack.outputs.release }}" out-kernel/Module.symvers out-kernel
-
-      - name: Check LTS AK3 ZIP integrity and payload
-        working-directory: ${{ env.BUILD_ROOT }}
-        run: |
           python3 gki-build/scripts/check-ak3-zip.py "${{ steps.pack.outputs.zip }}" out-kernel/arch/arm64/boot/Image \
             lts "${{ steps.pack.outputs.release }}"
 
@@ -522,7 +521,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    if: github.event_name != 'workflow_dispatch' || (inputs.target || 'both') == 'both' || (inputs.target || 'both') == 'all' || (inputs.target || 'both') == 'gki'
+    if: github.event_name != 'workflow_dispatch' || contains(fromJSON('["both","all","gki"]'), inputs.target || 'both')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -564,33 +563,22 @@ jobs:
             toolchain/gki-host
           key: gki-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-${{ steps.gki-toolchain.outputs.clang_version }}-${{ steps.gki-toolchain.outputs.rust_ref }}-${{ steps.gki-toolchain.outputs.rust_archive }}-bindgen${{ env.GKI_BINDGEN_VERSION }}
 
-      - name: Install official GKI Clang
+      - name: Install official GKI toolchain
         if: steps.gki-cache.outputs.cache-hit != 'true'
-        shell: bash
         env:
           CLANG_REF: ${{ steps.gki-toolchain.outputs.clang_ref }}
           CLANG_VERSION: ${{ steps.gki-toolchain.outputs.clang_version }}
-        run: |
-          mkdir -p toolchain/gki-clang
-          curl -fsSL --retry 3 \
-            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/$CLANG_REF/clang-$CLANG_VERSION.tar.gz" \
-            | tar -xz -C toolchain/gki-clang
-
-      - name: Install official GKI Rust
-        if: steps.gki-cache.outputs.cache-hit != 'true'
-        shell: bash
-        env:
           RUST_REF: ${{ steps.gki-toolchain.outputs.rust_ref }}
           GKI_RUST_ARCHIVE: ${{ steps.gki-toolchain.outputs.rust_archive }}
         run: |
-          mkdir -p toolchain/gki-rust
+          mkdir -p toolchain/gki-clang toolchain/gki-rust
+          curl -fsSL --retry 3 \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/$CLANG_REF/clang-$CLANG_VERSION.tar.gz" \
+            | tar -xz -C toolchain/gki-clang
           curl -fsSL --retry 3 \
             "https://android.googlesource.com/platform/prebuilts/rust-toolchain/linux-x86/+archive/$RUST_REF/$GKI_RUST_ARCHIVE.tar.gz" \
             | tar -xz -C toolchain/gki-rust
-
-      - name: Install GKI bindgen
-        if: steps.gki-cache.outputs.cache-hit != 'true'
-        run: cargo install --locked --version "$GKI_BINDGEN_VERSION" --root "$PWD/toolchain/gki-host" bindgen-cli
+          cargo install --locked --version "$GKI_BINDGEN_VERSION" --root "$PWD/toolchain/gki-host" bindgen-cli
 
       - name: Verify the GKI toolchain matches the official Image
         working-directory: ${{ env.BUILD_ROOT }}
@@ -604,6 +592,8 @@ jobs:
           {
             echo "GKI_CLANG_BIN=$PWD/toolchain/gki-clang/bin"
             echo "GKI_RUST_BIN=$PWD/toolchain/gki-rust/bin"
+            echo "LIBCLANG_PATH=$PWD/toolchain/gki-clang/lib"
+            echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH"
           } >> "$GITHUB_ENV"
           echo "$PWD/toolchain/gki-host/bin" >> "$GITHUB_PATH"
 
@@ -643,11 +633,16 @@ jobs:
           ln -sf "$(command -v ccache)" "$PWD/toolchain/ccache-bin/clang"
           ln -sf "$(command -v ccache)" "$PWD/toolchain/ccache-bin/clang++"
           {
-            echo "CCACHE_BIN=$PWD/toolchain/ccache-bin"
             echo "CCACHE_BASEDIR=$BUILD_ROOT"
             echo "CCACHE_MAXSIZE=0.8G"
             echo "CCACHE_BUILD_START=$(date +%s)"
           } >> "$GITHUB_ENV"
+          # Last line first in PATH: ccache-bin must precede the real clang.
+          {
+            echo "$GKI_RUST_BIN"
+            echo "$GKI_CLANG_BIN"
+            echo "$PWD/toolchain/ccache-bin"
+          } >> "$GITHUB_PATH"
           ccache -z
 
       - name: Checkout BakaSU for GKI
@@ -665,18 +660,12 @@ jobs:
       - name: Build device modules against Google GKI headers
         working-directory: ${{ env.BUILD_ROOT }}
         run: |
-          export PATH="$CCACHE_BIN:$GKI_CLANG_BIN:$GKI_RUST_BIN:$PATH"
-          export LIBCLANG_PATH="$GKI_CLANG_BIN/../lib"
-          export LD_LIBRARY_PATH="$GKI_RUST_BIN/../lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           bash gki-build/scripts/build-gki-device-drivers.sh \
             google-ack gki-build/gki-drivers out-google-bakasu prebuilt-gki stage-intree
 
       - name: Build out-of-tree & standalone modules for GKI
         working-directory: ${{ env.BUILD_ROOT }}
         run: |
-          export PATH="$CCACHE_BIN:$GKI_CLANG_BIN:$GKI_RUST_BIN:$PATH"
-          export LIBCLANG_PATH="$GKI_CLANG_BIN/../lib"
-          export LD_LIBRARY_PATH="$GKI_RUST_BIN/../lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           git -C m2381-modules apply "$PWD/gki-build/configs/google-gki-r17-compat.patch"
           # These protected providers come only from Google's signed archive.
           sed -i '/^obj-y += \(bluetooth\|net_bluetooth\|net_bluetooth_hidp\|net_bluetooth_rfcomm\|net_rfkill\)\/$/d' \
@@ -732,16 +721,11 @@ jobs:
           echo "release=$REL" >> "$GITHUB_OUTPUT"
           echo "zip=$OUT_ZIP" >> "$GITHUB_OUTPUT"
 
-      - name: Check packaged GKI module dependencies and CRCs
+      - name: Verify packaged GKI AK3 ZIP & modules
         working-directory: ${{ env.BUILD_ROOT }}
-        shell: bash
         run: |
           bash gki-build/scripts/check-ak3-modules.sh out-ak3-pack/vb/rd out-ak3-pack/payload-stage \
             "${{ steps.pack.outputs.release }}" prebuilt-gki/vmlinux.symvers prebuilt-gki
-
-      - name: Check GKI AK3 ZIP integrity and payload
-        working-directory: ${{ env.BUILD_ROOT }}
-        run: |
           python3 gki-build/scripts/check-ak3-zip.py "${{ steps.pack.outputs.zip }}" prebuilt-gki/Image \
             gki "${{ steps.pack.outputs.release }}" prebuilt-gki/signed-sysdlkm
           python3 gki-build/scripts/check-gki-module-abi.py \
@@ -781,7 +765,7 @@ jobs:
     needs: [check-changes, build-lts, build-gki]
     if: always() && github.event_name == 'schedule' && needs.check-changes.outputs.should_build == 'true' && needs.build-lts.result == 'success' && needs.build-gki.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 10
     steps:
       - run: echo "${{ needs.check-changes.outputs.cache_key }}" > .built-marker
       - uses: actions/cache/save@v4

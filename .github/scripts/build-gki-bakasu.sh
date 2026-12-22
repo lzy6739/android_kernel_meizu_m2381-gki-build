@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export PATH="$CCACHE_BIN:$GKI_CLANG_BIN:$GKI_RUST_BIN:$PATH"
-export LIBCLANG_PATH="$GKI_CLANG_BIN/../lib"
-export LD_LIBRARY_PATH="$GKI_RUST_BIN/../lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-
 
 REL="$(sed -n 's/^kernel_release=//p' prebuilt-gki/gki-info.txt)"
