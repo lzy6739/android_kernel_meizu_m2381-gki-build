@@ -239,10 +239,21 @@ def build_outtree(args) -> None:
             soc_args.append("M2381_DEFER_USB_CLIENTS=1")
         maybe("soc", "qcom/soc", soc_args)
 
+    kconfig_text = (kout / ".config").read_text() if (kout / ".config").is_file() else ""
+    def kcfg_builtin(sym: str) -> bool:
+        return f"CONFIG_{sym}=y\n" in kconfig_text
+
+    sa_builtin_map = {
+        "tmecom": "QCOM_TMECOM_INTF",
+        "ice": "QCOM_INLINE_CRYPTO_ENGINE",
+    }
     sa_root = pathlib.Path(__file__).resolve().parent / "standalone"
     if only_set is None and sa_root.is_dir():
         sa_list = ["eusb2", "panel_regulator", "tmecom", "ice", "soc_usb", "drm_dp", "geni", "ufs", "dwc3"]
         for sa_name in sa_list:
+            if sa_name in sa_builtin_map and kcfg_builtin(sa_builtin_map[sa_name]):
+                print(f"==> [STANDALONE] {sa_name} (built-in, skipped)", flush=True)
+                continue
             if (sa_root / sa_name).is_dir():
                 sa_dir = sa_root / sa_name
                 sa_mo = kout / "m2381-standalone" / sa_name
@@ -307,7 +318,10 @@ def build_outtree(args) -> None:
         maybe(p, p)
 
     maybe("msm_ext_display", f"{mm}/msm_ext_display", [f"MSM_EXT_DISPLAY_ROOT={ext}/{mm}/"])
-    maybe("sync_fence", f"{mm}/sync_fence", [f"SYNC_FENCE_ROOT={ext}/{mm}/"])
+    if kcfg_builtin("QCOM_SPEC_SYNC"):
+        print("==> [OOT] sync_fence (built-in, skipped)", flush=True)
+    else:
+        maybe("sync_fence", f"{mm}/sync_fence", [f"SYNC_FENCE_ROOT={ext}/{mm}/"])
     maybe("hw_fence", f"{mm}/hw_fence", [f"MSM_HW_FENCE_ROOT={ext}/{mm}/"])
     maybe("display", f"{display}/msm", [f"DISPLAY_ROOT={ext}/{display}", f"KERNEL_SRC={ack}", "CONFIG_ARCH_KALAMA=y"])
     maybe("gpu", gpu, [

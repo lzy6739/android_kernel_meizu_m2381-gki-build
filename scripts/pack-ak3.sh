@@ -130,7 +130,7 @@ rm -f "$WORK_DIR/module-paths"
 echo "    indexed .ko count: ${#MODULE_PATH[@]}"
 
 # Built-in (=y in m2381_lts.config) modules only skipped in lts mode
-SKIP_LTS_BUILTIN="cmd-db.ko qcom_rpmh.ko bwmon.ko dcvs_fp.ko memlat.ko msm_lmh_dcvs.ko msm_performance.ko qcom-cpufreq-hw.ko qcom-dcvs.ko qcom-pmu-lib.ko qcom_llcc_pmu.ko qcom_lpm.ko sched-walt.ko thermal_pause.ko zram.ko zsmalloc.ko"
+SKIP_LTS_BUILTIN="cmd-db.ko qcom_rpmh.ko bwmon.ko dcvs_fp.ko memlat.ko msm_lmh_dcvs.ko msm_performance.ko qcom-cpufreq-hw.ko qcom-dcvs.ko qcom-pmu-lib.ko qcom_llcc_pmu.ko qcom_lpm.ko sched-walt.ko thermal_pause.ko zram.ko zsmalloc.ko qcom-scm.ko qcom_scm.ko arm_smmu.ko sync_fence.ko tmecom-intf.ko tmecom_intf.ko qcom_ice.ko i2c-qcom-geni.ko spi-geni-qcom.ko"
 # Superseded module names in old manifests
 SKIP_SUPERSEDED="qcom-rpmh-regulator.ko qcom-spmi-adc5.ko qcom_eud.ko qcom_glink_rpm.ko"
 
