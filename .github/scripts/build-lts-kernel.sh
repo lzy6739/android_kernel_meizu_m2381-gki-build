@@ -34,11 +34,12 @@ if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
 fi
 
 if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
-  # ETE trace recording needs CoreSight/ETM4X/TRBE + TMC ETR and its subitems.
+  # ETE trace recording needs CoreSight/ETM4X/TRBE; TMC ETR comes from the
+  # out-of-tree coresight-tmc.ko, so it must stay out of the in-tree build.
   ./ack-6.18-lts/scripts/config --file out-kernel/.config \
     -d AUTOFDO_CLANG \
-    -m CORESIGHT -m CORESIGHT_LINKS_AND_SINKS -m CORESIGHT_LINK_AND_SINK_TMC \
-    -m CORESIGHT_CATU -m CORESIGHT_SOURCE_ETM4X -m CORESIGHT_TRBE
+    -m CORESIGHT -m CORESIGHT_LINKS_AND_SINKS \
+    -m CORESIGHT_SOURCE_ETM4X -m CORESIGHT_TRBE
 fi
 
 make -C ack-6.18-lts O="$PWD/out-kernel" olddefconfig
@@ -52,6 +53,7 @@ if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
 fi
 if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
   ! grep -Fxq 'CONFIG_AUTOFDO_CLANG=y' out-kernel/.config
+  ! grep -qE '^CONFIG_CORESIGHT_LINK_AND_SINK_TMC=[my]$' out-kernel/.config
   for cfg in CORESIGHT CORESIGHT_SOURCE_ETM4X CORESIGHT_TRBE; do
     grep -Fxq "CONFIG_${cfg}=m" out-kernel/.config
   done
