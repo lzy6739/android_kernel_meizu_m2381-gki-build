@@ -66,7 +66,6 @@ jobs:
       cache_key: ${{ steps.shas.outputs.cache_key }}
       kernel_ref: ${{ steps.shas.outputs.kernel_ref }}
       modules_ref: ${{ steps.shas.outputs.modules_ref }}
-      ccache_week: ${{ steps.shas.outputs.ccache_week }}
     steps:
       - name: Record workflow options
         env:
@@ -133,8 +132,6 @@ jobs:
             echo "cache_key=$KEY"
             echo "kernel_ref=$K_SHA"
             echo "modules_ref=$M_SHA"
-            # GitHub cache entries are immutable. Rotate unchanged inputs weekly.
-            echo "ccache_week=$(date -u +%G-W%V)"
           } >> "$GITHUB_OUTPUT"
           echo "Resolved key: $KEY"
 
@@ -414,7 +411,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.check-changes.outputs.ccache_week }}
+          key: ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}
           restore-keys: |
             ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-
             ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-
@@ -424,10 +421,19 @@ jobs:
           mkdir -p "$PWD/toolchain/ccache-bin"
           ln -sf "$(command -v ccache)" "$PWD/toolchain/ccache-bin/clang"
           ln -sf "$(command -v ccache)" "$PWD/toolchain/ccache-bin/clang++"
+          if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
+            # KASAN/UBSAN + ThinLTO is memory hungry; cap parallel jobs to avoid swap thrash.
+            CCACHE_MAXSIZE=2.5G
+            BUILD_JOBS=2
+          else
+            CCACHE_MAXSIZE=2.2G
+            BUILD_JOBS="$(nproc)"
+          fi
           {
             echo "CCACHE_BIN=$PWD/toolchain/ccache-bin"
             echo "CCACHE_BASEDIR=$BUILD_ROOT"
-            echo "CCACHE_MAXSIZE=2.5G"
+            echo "CCACHE_MAXSIZE=$CCACHE_MAXSIZE"
+            echo "BUILD_JOBS=$BUILD_JOBS"
           } >> "$GITHUB_ENV"
           ccache -z
 
@@ -475,7 +481,7 @@ jobs:
           grep -Fxq 'CONFIG_CFI_ICALL_NORMALIZE_INTEGERS=y' out-kernel/.config
           grep -Fxq 'CONFIG_DEBUG_INFO_BTF=y' out-kernel/.config
           grep -Fxq 'CONFIG_WERROR=y' out-kernel/.config
-          make -C ack-6.18-lts O="$PWD/out-kernel" -j"$(nproc)" \
+          make -C ack-6.18-lts O="$PWD/out-kernel" -j"${BUILD_JOBS:-$(nproc)}" \
             CLANG_MLGO_INLINER_MODEL=arm64-mixed \
             'RUSTFLAGS_ashmem.o=-A unreachable_code' \
             Image modules
@@ -493,7 +499,7 @@ jobs:
             --extra-symvers "" \
             --stage stage-outtree \
             --clang-bin "" \
-            --jobs "$(nproc)"
+            --jobs "${BUILD_JOBS:-$(nproc)}"
           ccache -s
 
       - name: Record LTS build disk usage
@@ -569,9 +575,9 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          OWN_PREFIX: ccache-${{ matrix.variant }}-v4-
           KEEP_KEYS: |
             ${{ steps.lts-ccache.outputs.cache-primary-key }}
-            ${{ steps.lts-ccache.outputs.cache-matched-key }}
         run: python3 gki-build/.github/scripts/prune-ccache.py
 
       - name: Save LTS ccache
@@ -766,7 +772,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-gki-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-${{ env.CCACHE_COMPILERCHECK }}-gki${{ env.GKI_BUILD_ID }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.tools.outputs.bakasu_ref }}-${{ needs.check-changes.outputs.ccache_week }}
+          key: ccache-gki-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-${{ env.CCACHE_COMPILERCHECK }}-gki${{ env.GKI_BUILD_ID }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.tools.outputs.bakasu_ref }}
           restore-keys: |
             ccache-gki-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-${{ env.CCACHE_COMPILERCHECK }}-gki${{ env.GKI_BUILD_ID }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-${{ needs.tools.outputs.bakasu_ref }}-
             ccache-gki-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.gki-toolchain.outputs.clang_ref }}-${{ env.CCACHE_COMPILERCHECK }}-
@@ -779,7 +785,7 @@ jobs:
           {
             echo "CCACHE_BIN=$PWD/toolchain/ccache-bin"
             echo "CCACHE_BASEDIR=$BUILD_ROOT"
-            echo "CCACHE_MAXSIZE=1.5G"
+            echo "CCACHE_MAXSIZE=0.8G"
           } >> "$GITHUB_ENV"
           ccache -z
 
@@ -955,9 +961,9 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          OWN_PREFIX: ccache-gki-v4-
           KEEP_KEYS: |
             ${{ steps.gki-ccache.outputs.cache-primary-key }}
-            ${{ steps.gki-ccache.outputs.cache-matched-key }}
         run: python3 gki-build/.github/scripts/prune-ccache.py
 
       - name: Save GKI ccache

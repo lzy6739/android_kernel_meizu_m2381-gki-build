@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""LRU-prune stale ccache entries while protecting toolchain caches."""
+"""Prune GitHub Actions ccache entries by variant with a global LRU budget.
+
+Phase 1 (replace-own): before saving a new cache, delete every entry that
+matches OWN_PREFIX but is not in KEEP_KEYS, regardless of age. Parallel saves
+would otherwise briefly push the account past the 10 GiB quota.
+
+Phase 2 (lru-budget): when the total is still over MAX_BYTES, keep the newest
+entry of every variant plus all toolchain caches, then delete the remaining
+ccache entries oldest-first (LRU) until the total drops to TARGET_BYTES.
+"""
 
 import datetime as dt
 import json
@@ -7,7 +16,8 @@ import os
 import subprocess
 import sys
 
-PRUNABLE_PREFIXES = ("ccache-lts-", "ccache-gki-")
+# Longest prefix first: "ccache-lts-debug-" must not be shadowed by "ccache-lts-".
+VARIANT_PREFIXES = ("ccache-lts-debug-", "ccache-lts-", "ccache-gki-")
 
 
 def load_caches(repo: str) -> list[dict]:
@@ -28,56 +38,101 @@ def load_caches(repo: str) -> list[dict]:
     return caches
 
 
+def variant_of(key: str) -> str | None:
+    for prefix in VARIANT_PREFIXES:
+        if key.startswith(prefix):
+            return prefix
+    return None
+
+
+def sort_key(c: dict) -> str:
+    """LRU order: last access time, falling back to creation time."""
+    return c.get("last_accessed_at") or c["created_at"]
+
+
+def delete_cache(repo: str, c: dict, dry_run: bool) -> bool:
+    size = int(c.get("size_in_bytes", 0))
+    label = f"{c['id']} ({size / 1024**2:.0f} MiB, last={c.get('last_accessed_at')}): {c['key']}"
+    if dry_run:
+        print(f"[DRY-RUN] Would prune {label}")
+        return True
+    res = subprocess.run(
+        ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/caches/{c['id']}"],
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode == 0 or "404" in res.stderr:
+        print(f"Pruned {label}")
+        return True
+    print(f"Warning: failed to delete {c['id']}: {res.stderr.strip()}", file=sys.stderr)
+    return False
+
+
 def main() -> int:
     repo = os.environ["GITHUB_REPOSITORY"]
-    max_bytes = int(os.environ.get("MAX_BYTES", str(7 * 1024**3)))
-    target_bytes = int(os.environ.get("TARGET_BYTES", str(int(5.5 * 1024**3))))
+    max_bytes = int(os.environ.get("MAX_BYTES", str(int(8.5 * 1024**3))))
+    target_bytes = int(os.environ.get("TARGET_BYTES", str(int(7.5 * 1024**3))))
     min_age = dt.timedelta(minutes=int(os.environ.get("MIN_AGE_MINUTES", "60")))
     keep_keys = {k.strip() for k in os.environ.get("KEEP_KEYS", "").splitlines() if k.strip()}
+    own_prefix = os.environ.get("OWN_PREFIX", "")
     dry_run = os.environ.get("DRY_RUN") == "1"
     cutoff = dt.datetime.now(dt.timezone.utc) - min_age
 
     caches = load_caches(repo)
     total = sum(int(c.get("size_in_bytes", 0)) for c in caches)
-    print(f"Active caches: {len(caches)}, total={total / 1024**3:.2f} GiB (limit={max_bytes / 1024**3:.2f} GiB, target={target_bytes / 1024**3:.2f} GiB)")
+    print(f"Active caches: {len(caches)}, total={total / 1024**3:.2f} GiB "
+          f"(limit={max_bytes / 1024**3:.2f} GiB, target={target_bytes / 1024**3:.2f} GiB)")
+
+    removed: set[int] = set()
+
+    # Phase 1: replace-own. MIN_AGE_MINUTES is deliberately ignored here so a
+    # stale entry for this exact variant cannot survive into the save below.
+    if own_prefix:
+        owned = [c for c in caches
+                 if c.get("key", "").startswith(own_prefix) and c["key"] not in keep_keys]
+        for c in sorted(owned, key=sort_key):
+            if delete_cache(repo, c, dry_run):
+                total -= int(c.get("size_in_bytes", 0))
+                removed.add(c["id"])
+        print(f"Phase 1 (replace-own, {own_prefix}): selected {len(owned)}")
+
     if total <= max_bytes:
-        print("Within budget; nothing to prune.")
+        print("Within budget; no LRU pruning needed.")
+        print(f"Done: estimated_total={total / 1024**3:.2f} GiB")
         return 0
+
+    # Phase 2: global LRU budget. Toolchain caches never match a ccache
+    # prefix, so they are protected automatically. Pin the newest entry of
+    # each variant as well so no variant loses its whole cache at once.
+    protected: set[int] = set()
+    for prefix in VARIANT_PREFIXES:
+        group = [c for c in caches if c.get("key", "").startswith(prefix)]
+        if group:
+            protected.add(max(group, key=sort_key)["id"])
 
     candidates = []
     for c in caches:
         key = c.get("key", "")
-        if not key.startswith(PRUNABLE_PREFIXES) or key in keep_keys:
+        if (variant_of(key) is None or key in keep_keys
+                or c["id"] in removed or c["id"] in protected):
             continue
         created = dt.datetime.fromisoformat(c["created_at"].replace("Z", "+00:00"))
         if created > cutoff:
-            continue
+            continue  # too young to evict
         candidates.append(c)
 
-    candidates.sort(key=lambda c: c.get("last_accessed_at") or c["created_at"])
+    candidates.sort(key=sort_key)
     pruned = 0
     for c in candidates:
         if total <= target_bytes:
             break
         size = int(c.get("size_in_bytes", 0))
-        if dry_run:
-            print(f"[DRY-RUN] Would prune {c['id']} ({size / 1024**2:.0f} MiB, last={c.get('last_accessed_at')}): {c['key']}")
+        if delete_cache(repo, c, dry_run):
             total -= size
             pruned += 1
-            continue
-        res = subprocess.run(
-            ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/caches/{c['id']}"],
-            capture_output=True,
-            text=True,
-        )
-        if res.returncode == 0 or "404" in res.stderr:
-            total -= size
-            pruned += 1
-            print(f"Pruned {c['id']} ({size / 1024**2:.0f} MiB, last={c.get('last_accessed_at')}): {c['key']}")
-        else:
-            print(f"Warning: failed to delete {c['id']}: {res.stderr.strip()}", file=sys.stderr)
 
-    print(f"Done: pruned={pruned}, estimated_total={total / 1024**3:.2f} GiB")
+    print(f"Phase 2 (lru-budget): pruned={pruned}")
+    print(f"Done: estimated_total={total / 1024**3:.2f} GiB")
     return 0
 
 
