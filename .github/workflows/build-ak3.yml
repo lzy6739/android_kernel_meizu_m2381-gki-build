@@ -450,7 +450,7 @@ jobs:
           # The package uses the built-in C Binder. Rust remains enabled for ashmem.
           ./ack-6.18-lts/scripts/config --file out-kernel/.config -m CFG80211 -d ANDROID_BINDER_IPC_RUST
           if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
-            ./ack-6.18-lts/scripts/config --file out-kernel/.config               -e KASAN -e KASAN_HW_TAGS -e KASAN_VMALLOC               -e UBSAN -e UBSAN_TRAP -e UBSAN_BOUNDS -e UBSAN_ARRAY_BOUNDS -e UBSAN_LOCAL_BOUNDS               -e PAGE_OWNER               -e INIT_ON_ALLOC_DEFAULT_ON               -e HARDENED_USERCOPY_DEFAULT_ON
+            ./ack-6.18-lts/scripts/config --file out-kernel/.config               -e STACKPROTECTOR_STRONG               -e KASAN -e KASAN_HW_TAGS -e KASAN_VMALLOC               -e UBSAN -e UBSAN_TRAP -e UBSAN_BOUNDS -e UBSAN_ARRAY_BOUNDS -e UBSAN_LOCAL_BOUNDS               -e PAGE_OWNER               -e INIT_ON_ALLOC_DEFAULT_ON               -e HARDENED_USERCOPY_DEFAULT_ON
           fi
           if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
             ./ack-6.18-lts/scripts/config --file out-kernel/.config -d AUTOFDO_CLANG
@@ -459,6 +459,7 @@ jobs:
           grep -Fxq 'CONFIG_RUST=y' out-kernel/.config
           grep -Fxq 'CONFIG_RUST_LTO_CLANG_THIN=y' out-kernel/.config
           if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
+            grep -Fxq 'CONFIG_STACKPROTECTOR_STRONG=y' out-kernel/.config
             grep -Fxq 'CONFIG_KASAN=y' out-kernel/.config
             grep -Fxq 'CONFIG_UBSAN=y' out-kernel/.config
             grep -Fxq 'CONFIG_UBSAN_BOUNDS=y' out-kernel/.config
