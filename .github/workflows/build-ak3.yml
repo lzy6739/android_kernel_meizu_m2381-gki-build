@@ -396,6 +396,9 @@ jobs:
             echo "BUILD_JOBS=$BUILD_JOBS"
             echo "CCACHE_BUILD_START=$(date +%s)"
           } >> "$GITHUB_ENV"
+          if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
+            echo "CCACHE_READONLY=1" >> "$GITHUB_ENV"
+          fi
           # GITHUB_PATH prepends entries: the last line written ends up first in PATH.
           # Keep ccache-bin last so the clang wrapper shadows the real compiler.
           {
@@ -491,7 +494,7 @@ jobs:
           printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$AK3_ZIP" | sha256sum --check
 
       - name: Save LTS in-tree ccache
-        if: (success() || failure()) && env.CCACHE_BUILD_START != '' && steps.lts-ccache.outputs.cache-hit != 'true'
+        if: (success() || failure()) && env.CCACHE_BUILD_START != '' && env.LTS_NO_AUTOFDO != 'true' && steps.lts-ccache.outputs.cache-hit != 'true'
         uses: ./gki-build/.github/actions/save-ccache
         with:
           path: .ccache
@@ -504,7 +507,7 @@ jobs:
           gh-token: ${{ github.token }}
 
       - name: Save LTS OOT ccache
-        if: (success() || failure()) && env.LTS_OOT_BUILD_STARTED == '1' && steps.lts-oot-ccache.outputs.cache-hit != 'true'
+        if: (success() || failure()) && env.LTS_OOT_BUILD_STARTED == '1' && env.LTS_NO_AUTOFDO != 'true' && steps.lts-oot-ccache.outputs.cache-hit != 'true'
         uses: ./gki-build/.github/actions/save-ccache
         with:
           path: .ccache-oot
