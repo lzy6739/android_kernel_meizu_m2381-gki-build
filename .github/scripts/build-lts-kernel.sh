@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+sed -i 's|#define TRACE_INCLUDE_PATH /root/meizu20/.*|#define TRACE_INCLUDE_PATH ../../kernel/sched/walt|' \
+  ack-6.18-lts/kernel/sched/walt/trace.h \
+  ack-6.18-lts/kernel/sched/walt/perf_trace_counters.h
+
+export PATH="$CCACHE_BIN:$PWD/toolchain/${CLANG_TAG}/bin:$HOME/.cargo/bin:$PATH"
+export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-
+
+make -C ack-6.18-lts O="$PWD/out-kernel" rustavailable
+make -C ack-6.18-lts O="$PWD/out-kernel" gki_defconfig m2381_lts.config
+
+# The package uses the built-in C Binder. Rust remains enabled for ashmem.
+./ack-6.18-lts/scripts/config --file out-kernel/.config -m CFG80211 -d ANDROID_BINDER_IPC_RUST
+
+DEBUG_CFGS=(
+  STACKPROTECTOR STACKPROTECTOR_STRONG
+  CFI CFI_ICALL_NORMALIZE_INTEGERS
+  SHADOW_CALL_STACK FORTIFY_SOURCE
+  HARDENED_USERCOPY HARDENED_USERCOPY_DEFAULT_ON
+  SLAB_FREELIST_HARDENED MEM_ALLOC_PROFILING PAGE_OWNER
+  KASAN KASAN_SW_TAGS KASAN_VMALLOC
+  UBSAN UBSAN_TRAP UBSAN_BOUNDS UBSAN_ARRAY_BOUNDS UBSAN_LOCAL_BOUNDS
+  INIT_ON_ALLOC_DEFAULT_ON
+)
+
+if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
+  # SM8550 has no hardware MTE (ARM64_MTE=n), so use KASAN_SW_TAGS instead of KASAN_HW_TAGS.
+  args=()
+  for cfg in "${DEBUG_CFGS[@]}"; do
+    args+=(-e "$cfg")
+  done
+  ./ack-6.18-lts/scripts/config --file out-kernel/.config "${args[@]}"
+fi
+
+if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
+  # ETE trace recording needs CoreSight/ETM4X/TRBE + TMC ETR and its subitems.
+  ./ack-6.18-lts/scripts/config --file out-kernel/.config \
+    -d AUTOFDO_CLANG \
+    -m CORESIGHT -m CORESIGHT_LINKS_AND_SINKS -m CORESIGHT_LINK_AND_SINK_TMC \
+    -m CORESIGHT_CATU -m CORESIGHT_SOURCE_ETM4X -m CORESIGHT_TRBE
+fi
+
+make -C ack-6.18-lts O="$PWD/out-kernel" olddefconfig
+
+grep -Fxq 'CONFIG_RUST=y' out-kernel/.config
+grep -Fxq 'CONFIG_RUST_LTO_CLANG_THIN=y' out-kernel/.config
+if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
+  for cfg in "${DEBUG_CFGS[@]}"; do
+    grep -Fxq "CONFIG_${cfg}=y" out-kernel/.config
+  done
+fi
+if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
+  ! grep -Fxq 'CONFIG_AUTOFDO_CLANG=y' out-kernel/.config
+  for cfg in CORESIGHT CORESIGHT_SOURCE_ETM4X CORESIGHT_TRBE; do
+    grep -Fxq "CONFIG_${cfg}=m" out-kernel/.config
+  done
+else
+  grep -Fxq 'CONFIG_AUTOFDO_CLANG=y' out-kernel/.config
+  ! grep -qE '^CONFIG_CORESIGHT=[my]$' out-kernel/.config
+fi
+grep -Fxq 'CONFIG_ASHMEM=y' out-kernel/.config
+grep -Fxq 'CONFIG_ANDROID_BINDER_IPC=y' out-kernel/.config
+grep -Fxq 'CONFIG_DEBUG_INFO_BTF=y' out-kernel/.config
+grep -Fxq 'CONFIG_WERROR=y' out-kernel/.config
+
+make -C ack-6.18-lts O="$PWD/out-kernel" -j"${BUILD_JOBS:-$(nproc)}" \
+  CLANG_MLGO_INLINER_MODEL=arm64-mixed \
+  'RUSTFLAGS_ashmem.o=-A unreachable_code' \
+  Image modules
+make -C ack-6.18-lts O="$PWD/out-kernel" \
+  INSTALL_MOD_PATH="$PWD/stage-intree" INSTALL_MOD_STRIP=1 modules_install
+
+ccache -s

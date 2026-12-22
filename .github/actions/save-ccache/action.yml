@@ -1,0 +1,93 @@
+name: Decide, prune and save ccache
+description: Decide whether to save a primary or >=30m failure partial ccache, prune older entries, and upload.
+
+inputs:
+  path:
+    description: Relative path to the ccache directory to save (e.g. .ccache or .ccache-oot)
+    required: true
+  ccache-dir:
+    description: Absolute CCACHE_DIR path for stats and emptiness checks
+    required: true
+  ccache-maxsize:
+    description: CCACHE_MAXSIZE to use when printing ccache stats
+    required: true
+  primary-key:
+    description: Exact primary cache key from the restore step
+    required: true
+  own-prefix:
+    description: Prefix passed to prune-ccache.py Phase 1 replace-own
+    required: true
+  job-status:
+    description: Caller job.status ("success" or "failure")
+    required: true
+  build-start:
+    description: Epoch seconds when the build started
+    required: true
+  min-elapsed:
+    description: Minimum elapsed seconds before saving a failed build's partial cache
+    required: false
+    default: "1800"
+  gh-token:
+    description: GitHub token with actions:write permission
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Decide whether to save ccache
+      id: decide
+      if: success() || failure()
+      shell: bash
+      env:
+        JOB_STATUS: ${{ inputs.job-status }}
+        PRIMARY_KEY: ${{ inputs.primary-key }}
+        PARTIAL_SUFFIX: -partial-${{ github.run_id }}-${{ github.run_attempt }}
+        CCACHE_DIR: ${{ inputs.ccache-dir }}
+        CCACHE_MAXSIZE: ${{ inputs.ccache-maxsize }}
+        BUILD_START: ${{ inputs.build-start }}
+        MIN_ELAPSED: ${{ inputs.min-elapsed }}
+        GH_TOKEN: ${{ inputs.gh-token }}
+      run: |
+        ELAPSED=$(( $(date +%s) - BUILD_START ))
+        echo "job.status=${JOB_STATUS} elapsed=${ELAPSED}s ccache_dir=${CCACHE_DIR}"
+        ccache -s || true
+
+        DIR_OK=false
+        if [ -d "${CCACHE_DIR}" ] && [ -n "$(ls -A "${CCACHE_DIR}")" ]; then
+          DIR_OK=true
+        fi
+
+        if [ "${JOB_STATUS}" = "success" ] && [ "${DIR_OK}" = "true" ]; then
+          echo "should_save=true" >> "$GITHUB_OUTPUT"
+          echo "save_key=${PRIMARY_KEY}" >> "$GITHUB_OUTPUT"
+        elif [ "${ELAPSED}" -ge "${MIN_ELAPSED}" ] && [ "${DIR_OK}" = "true" ]; then
+          EXISTING="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" --jq '.actions_caches[].key' 2>/dev/null || true)"
+          if printf '%s\n' "${EXISTING}" | grep -Fx "${PRIMARY_KEY}" >/dev/null; then
+            echo "Primary cache ${PRIMARY_KEY} already exists; skipping partial cache save."
+            echo "::notice::Primary cache already exists; skipping partial cache save."
+            echo "should_save=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_save=true" >> "$GITHUB_OUTPUT"
+            echo "save_key=${PRIMARY_KEY}${PARTIAL_SUFFIX}" >> "$GITHUB_OUTPUT"
+          fi
+        else
+          echo "should_save=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Prune oldest ccache entries
+      if: (success() || failure()) && steps.decide.outputs.should_save == 'true'
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.gh-token }}
+        OWN_PREFIX: ${{ inputs.own-prefix }}
+        KEEP_KEYS: |
+          ${{ steps.decide.outputs.save_key }}
+      run: python3 "${{ github.action_path }}/../../scripts/prune-ccache.py"
+
+    - name: Save ccache
+      if: (success() || failure()) && steps.decide.outputs.should_save == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ steps.decide.outputs.save_key }}

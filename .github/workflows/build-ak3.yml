@@ -52,7 +52,7 @@ env:
   KBUILD_BUILD_USER: "build-user"
   KBUILD_BUILD_HOST: "build-host"
   CCACHE_COMPRESS: "true"
-  CCACHE_COMPRESSLEVEL: "1"
+  CCACHE_COMPRESSLEVEL: "8"
   CCACHE_COMPILERCHECK: "content"
   CCACHE_DIR: ${{ github.workspace }}/.ccache
 
@@ -77,19 +77,19 @@ jobs:
           GKI_BUILD_ID: ${{ inputs.gki_build_id || '17263527' }}
           BAKASU_REF: ${{ inputs.bakasu_ref || '(default)' }}
         run: |
-          {
-            echo "### Workflow Options"
-            echo ""
-            echo "| Option | Value |"
-            echo "|---|---|"
-            echo "| \`event\` | \`${EVENT_NAME}\` |"
-            echo "| \`target\` | \`${TARGET}\` |"
-            echo "| \`lts_no_autofdo\` | \`${LTS_NO_AUTOFDO}\` |"
-            echo "| \`kernel_ref\` | \`${KERNEL_REF}\` |"
-            echo "| \`modules_ref\` | \`${MODULES_REF}\` |"
-            echo "| \`gki_build_id\` | \`${GKI_BUILD_ID}\` |"
-            echo "| \`bakasu_ref\` | \`${BAKASU_REF}\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
+          cat <<EOF >> "$GITHUB_STEP_SUMMARY"
+          ### Workflow Options
+
+          | Option | Value |
+          |---|---|
+          | \`event\` | \`${EVENT_NAME}\` |
+          | \`target\` | \`${TARGET}\` |
+          | \`lts_no_autofdo\` | \`${LTS_NO_AUTOFDO}\` |
+          | \`kernel_ref\` | \`${KERNEL_REF}\` |
+          | \`modules_ref\` | \`${MODULES_REF}\` |
+          | \`gki_build_id\` | \`${GKI_BUILD_ID}\` |
+          | \`bakasu_ref\` | \`${BAKASU_REF}\` |
+          EOF
 
       - name: Resolve current HEAD SHAs
         id: shas
@@ -123,11 +123,10 @@ jobs:
             ' <<< "$matches"
           }
 
-          S_SHA="$GITHUB_SHA"
           K_SHA="$(resolve_ref android_kernel_meizu_m2381-ack-6.18-lts "$K_REF")"
           M_SHA="$(resolve_ref android_kernel_meizu_m2381-modules "$M_REF")"
           [[ "$K_SHA" =~ ^[0-9a-f]{40}$ && "$M_SHA" =~ ^[0-9a-f]{40}$ ]]
-          KEY="ak3-scheduled-$S_SHA-$K_SHA-$M_SHA-gki$GKI_BUILD_ID"
+          KEY="ak3-scheduled-$GITHUB_SHA-$K_SHA-$M_SHA-gki$GKI_BUILD_ID"
           {
             echo "cache_key=$KEY"
             echo "kernel_ref=$K_SHA"
@@ -225,37 +224,7 @@ jobs:
 
       - name: Build fastmod, ksud and ksuinit
         if: steps.tools-cache.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install nightly --profile minimal --target aarch64-linux-android
-          export ANDROID_NDK_HOME="$PWD/toolchain/${{ env.NDK_VER }}"
-          NDK_TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
-          NDK_BIN="$NDK_TOOLCHAIN/bin"
-          NDK_CC="$NDK_BIN/aarch64-linux-android33-clang"
-          make -C gki-build/fastmod CC="$NDK_CC"
-
-          (
-            cd BakaSU/userspace/ksud
-            CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_CC" \
-            CC_aarch64_linux_android="$NDK_CC" \
-            CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang++" \
-            AR_aarch64_linux_android="$NDK_BIN/llvm-ar" \
-            BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android="--sysroot=$NDK_TOOLCHAIN/sysroot" \
-            cargo +nightly build --locked --release --target aarch64-linux-android
-          )
-
-          (
-            cd BakaSU
-            source .github/scripts/setup-rust-build.sh aarch64-linux-android 26
-            BUILTINS="$($CLANG_PATH --print-resource-dir)/lib/linux/libclang_rt.builtins-aarch64-android.a"
-            test -f "$BUILTINS"
-            export RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--allow-multiple-definition -C link-arg=-Wno-unused-command-line-argument -C link-arg=$BUILTINS"
-            cd userspace/ksuinit
-            cargo +nightly build --locked --release --target aarch64-linux-android
-          )
-
-          install -Dm755 BakaSU/userspace/ksuinit/target/aarch64-linux-android/release/ksuinit tools-bin/ksuinit
-          install -Dm755 gki-build/fastmod/fastmod tools-bin/fastmod
-          install -Dm755 BakaSU/userspace/ksud/target/aarch64-linux-android/release/ksud tools-bin/ksud
+        run: bash gki-build/.github/scripts/build-userspace-tools.sh
 
       - name: Upload shared userspace tools
         uses: actions/upload-artifact@v4
@@ -293,16 +262,11 @@ jobs:
         with:
           path: gki-build
 
-      - name: Enable swap space
-        run: |
-          sudo fallocate -l 16G /swapfile-ci
-          sudo chmod 600 /swapfile-ci
-          sudo mkswap /swapfile-ci
-          sudo swapon /swapfile-ci
-          free -h
-
-      - name: Prepare host build dependencies and mkbootimg
-        run: bash gki-build/.github/scripts/prepare-ak3-host.sh cmake
+      - name: Prepare runner and common sources
+        uses: ./gki-build/.github/actions/prepare-runner
+        with:
+          modules-ref: ${{ needs.check-changes.outputs.modules_ref }}
+          host-args: cmake
 
       - name: Checkout ACK 6.18-lts kernel
         uses: actions/checkout@v4
@@ -312,35 +276,13 @@ jobs:
           path: ack-6.18-lts
           fetch-depth: 1
 
-      - name: Checkout out-of-tree modules
-        uses: actions/checkout@v4
-        with:
-          repository: meizu20-m2381/android_kernel_meizu_m2381-modules
-          ref: ${{ needs.check-changes.outputs.modules_ref }}
-          path: m2381-modules
-          fetch-depth: 1
-
-      - name: Checkout upstream AnyKernel3
-        uses: actions/checkout@v4
-        with:
-          repository: osm0sis/AnyKernel3
-          ref: "41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1"
-          path: AnyKernel3
-          fetch-depth: 1
-
-      - name: Download shared userspace tools
-        uses: actions/download-artifact@v4
-        with:
-          name: m2381-userspace-tools
-          path: tools-bin
-      - run: chmod +x tools-bin/fastmod tools-bin/ksud
-
       - name: Restore AOSP Clang (${{ env.CLANG_TAG }})
         id: clang
         uses: actions/cache/restore@v4
         with:
           path: toolchain/${{ env.CLANG_TAG }}
           key: aosp-${{ env.CLANG_TAG }}-${{ env.CLANG_PREBUILT_REF }}-v1
+
       - name: Download AOSP Clang
         if: steps.clang.outputs.cache-hit != 'true'
         shell: bash
@@ -356,6 +298,16 @@ jobs:
             sleep "$((attempt * 5))"
           done
           exit 1
+
+      - name: Prune old AOSP Clang caches (keep only the new version)
+        if: steps.clang.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWN_PREFIX: aosp-clang-
+          KEEP_KEYS: |
+            ${{ steps.clang.outputs.cache-primary-key }}
+        run: python3 gki-build/.github/scripts/prune-ccache.py
 
       - name: Cache AOSP Clang before building
         if: steps.clang.outputs.cache-hit != 'true'
@@ -416,17 +368,27 @@ jobs:
             ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-
             ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-
 
+      - name: Restore LTS OOT ccache
+        id: lts-oot-ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache-oot
+          key: ccache-${{ matrix.variant }}-oot-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}
+          restore-keys: |
+            ccache-${{ matrix.variant }}-oot-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-
+            ccache-${{ matrix.variant }}-oot-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-
+
       - name: Setup LTS ccache wrapper
         run: |
-          mkdir -p "$PWD/toolchain/ccache-bin"
+          mkdir -p "$PWD/toolchain/ccache-bin" "$PWD/.ccache-oot"
           ln -sf "$(command -v ccache)" "$PWD/toolchain/ccache-bin/clang"
           ln -sf "$(command -v ccache)" "$PWD/toolchain/ccache-bin/clang++"
           if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
             # KASAN/UBSAN + ThinLTO is memory hungry; cap parallel jobs to avoid swap thrash.
-            CCACHE_MAXSIZE=2.5G
+            CCACHE_MAXSIZE=2.0G
             BUILD_JOBS=2
           else
-            CCACHE_MAXSIZE=2.2G
+            CCACHE_MAXSIZE=2.5G
             BUILD_JOBS="$(nproc)"
           fi
           {
@@ -437,64 +399,19 @@ jobs:
             echo "CCACHE_BUILD_START=$(date +%s)"
           } >> "$GITHUB_ENV"
           ccache -z
-
-      - name: Mount a short workspace path for Kbuild
-        run: |
-          # qcacld's include flags can exceed Linux's per-argument limit.
-          sudo mkdir -p "$BUILD_ROOT"
-          sudo mount --bind "$GITHUB_WORKSPACE" "$BUILD_ROOT"
+          CCACHE_DIR="$PWD/.ccache-oot" CCACHE_MAXSIZE=1.0G ccache -z
 
       - name: Build ACK 6.18-lts Image & in-tree modules
         working-directory: ${{ env.BUILD_ROOT }}
-        run: |
-          sed -i 's|#define TRACE_INCLUDE_PATH /root/meizu20/.*|#define TRACE_INCLUDE_PATH ../../kernel/sched/walt|' \
-            ack-6.18-lts/kernel/sched/walt/trace.h \
-            ack-6.18-lts/kernel/sched/walt/perf_trace_counters.h
-          export PATH="$CCACHE_BIN:$PWD/toolchain/${{ env.CLANG_TAG }}/bin:$HOME/.cargo/bin:$PATH"
-          export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-
-          make -C ack-6.18-lts O="$PWD/out-kernel" rustavailable
-          make -C ack-6.18-lts O="$PWD/out-kernel" gki_defconfig m2381_lts.config
-          # The package uses the built-in C Binder. Rust remains enabled for ashmem.
-          ./ack-6.18-lts/scripts/config --file out-kernel/.config -m CFG80211 -d ANDROID_BINDER_IPC_RUST
-          if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
-            # SM8550 has no hardware MTE (ARM64_MTE=n), so use KASAN_SW_TAGS instead of KASAN_HW_TAGS.
-            ./ack-6.18-lts/scripts/config --file out-kernel/.config               -e STACKPROTECTOR -e STACKPROTECTOR_STRONG               -e CFI -e CFI_ICALL_NORMALIZE_INTEGERS               -e SHADOW_CALL_STACK -e FORTIFY_SOURCE               -e HARDENED_USERCOPY -e HARDENED_USERCOPY_DEFAULT_ON               -e SLAB_FREELIST_HARDENED -e MEM_ALLOC_PROFILING -e PAGE_OWNER               -e KASAN -e KASAN_SW_TAGS -e KASAN_VMALLOC               -e UBSAN -e UBSAN_TRAP -e UBSAN_BOUNDS -e UBSAN_ARRAY_BOUNDS -e UBSAN_LOCAL_BOUNDS               -e INIT_ON_ALLOC_DEFAULT_ON
-          fi
-          if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
-            # ETE trace recording needs CoreSight/ETM4X/TRBE + TMC ETR and its subitems.
-            ./ack-6.18-lts/scripts/config --file out-kernel/.config               -d AUTOFDO_CLANG               -m CORESIGHT -m CORESIGHT_LINKS_AND_SINKS -m CORESIGHT_LINK_AND_SINK_TMC               -m CORESIGHT_CATU -m CORESIGHT_SOURCE_ETM4X -m CORESIGHT_TRBE
-          fi
-          make -C ack-6.18-lts O="$PWD/out-kernel" olddefconfig
-          grep -Fxq 'CONFIG_RUST=y' out-kernel/.config
-          grep -Fxq 'CONFIG_RUST_LTO_CLANG_THIN=y' out-kernel/.config
-          if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
-            for cfg in STACKPROTECTOR STACKPROTECTOR_STRONG CFI CFI_ICALL_NORMALIZE_INTEGERS               SHADOW_CALL_STACK FORTIFY_SOURCE HARDENED_USERCOPY HARDENED_USERCOPY_DEFAULT_ON               SLAB_FREELIST_HARDENED MEM_ALLOC_PROFILING PAGE_OWNER               KASAN KASAN_SW_TAGS KASAN_VMALLOC               UBSAN UBSAN_TRAP UBSAN_BOUNDS UBSAN_ARRAY_BOUNDS UBSAN_LOCAL_BOUNDS               INIT_ON_ALLOC_DEFAULT_ON; do
-              grep -Fxq "CONFIG_${cfg}=y" out-kernel/.config
-            done
-          fi
-          if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
-            ! grep -Fxq 'CONFIG_AUTOFDO_CLANG=y' out-kernel/.config
-            for cfg in CORESIGHT CORESIGHT_SOURCE_ETM4X CORESIGHT_TRBE; do
-              grep -Fxq "CONFIG_${cfg}=m" out-kernel/.config
-            done
-          else
-            grep -Fxq 'CONFIG_AUTOFDO_CLANG=y' out-kernel/.config
-            ! grep -qE '^CONFIG_CORESIGHT=[my]$' out-kernel/.config
-          fi
-          grep -Fxq 'CONFIG_ASHMEM=y' out-kernel/.config
-          grep -Fxq 'CONFIG_ANDROID_BINDER_IPC=y' out-kernel/.config
-          grep -Fxq 'CONFIG_DEBUG_INFO_BTF=y' out-kernel/.config
-          grep -Fxq 'CONFIG_WERROR=y' out-kernel/.config
-          make -C ack-6.18-lts O="$PWD/out-kernel" -j"${BUILD_JOBS:-$(nproc)}" \
-            CLANG_MLGO_INLINER_MODEL=arm64-mixed \
-            'RUSTFLAGS_ashmem.o=-A unreachable_code' \
-            Image modules
-          make -C ack-6.18-lts O="$PWD/out-kernel" \
-            INSTALL_MOD_PATH="$PWD/stage-intree" INSTALL_MOD_STRIP=1 modules_install
+        run: bash gki-build/.github/scripts/build-lts-kernel.sh
 
       - name: Build out-of-tree & standalone bridge modules
         working-directory: ${{ env.BUILD_ROOT }}
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache-oot
+          CCACHE_MAXSIZE: 1.0G
         run: |
+          echo "LTS_OOT_BUILD_STARTED=1" >> "$GITHUB_ENV"
           export PATH="$CCACHE_BIN:$PWD/toolchain/${{ env.CLANG_TAG }}/bin:$HOME/.cargo/bin:$PATH"
           python3 gki-build/build.py build-modules \
             --kernel-src ack-6.18-lts \
@@ -574,43 +491,31 @@ jobs:
         run: |
           printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$AK3_ZIP" | sha256sum --check
 
-      - name: Decide whether to save LTS ccache
-        id: lts-ccache-save
+      - name: Save LTS in-tree ccache
         if: (success() || failure()) && env.CCACHE_BUILD_START != '' && steps.lts-ccache.outputs.cache-hit != 'true'
-        env:
-          JOB_STATUS: ${{ job.status }}
-          PRIMARY_KEY: ${{ steps.lts-ccache.outputs.cache-primary-key }}
-          PARTIAL_SUFFIX: -partial-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          ELAPSED=$(( $(date +%s) - CCACHE_BUILD_START ))
-          echo "job.status=${JOB_STATUS} elapsed=${ELAPSED}s"
-          ccache -s || true
-          if [ "${JOB_STATUS}" = "success" ]; then
-            echo "should_save=true" >> "$GITHUB_OUTPUT"
-            echo "save_key=${PRIMARY_KEY}" >> "$GITHUB_OUTPUT"
-          elif [ "${ELAPSED}" -ge 1800 ] && [ -d "${CCACHE_DIR}" ] && [ -n "$(ls -A "${CCACHE_DIR}")" ]; then
-            echo "should_save=true" >> "$GITHUB_OUTPUT"
-            echo "save_key=${PRIMARY_KEY}${PARTIAL_SUFFIX}" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_save=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Prune oldest ccache entries (protect toolchains)
-        if: (success() || failure()) && steps.lts-ccache-save.outputs.should_save == 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OWN_PREFIX: ccache-${{ matrix.variant }}-v4-
-          KEEP_KEYS: |
-            ${{ steps.lts-ccache-save.outputs.save_key }}
-        run: python3 gki-build/.github/scripts/prune-ccache.py
-
-      - name: Save LTS ccache
-        if: (success() || failure()) && steps.lts-ccache-save.outputs.should_save == 'true'
-        uses: actions/cache/save@v4
+        uses: ./gki-build/.github/actions/save-ccache
         with:
           path: .ccache
-          key: ${{ steps.lts-ccache-save.outputs.save_key }}
+          ccache-dir: ${{ github.workspace }}/.ccache
+          ccache-maxsize: ${{ env.CCACHE_MAXSIZE }}
+          primary-key: ${{ steps.lts-ccache.outputs.cache-primary-key }}
+          own-prefix: ccache-${{ matrix.variant }}-v4-
+          job-status: ${{ job.status }}
+          build-start: ${{ env.CCACHE_BUILD_START }}
+          gh-token: ${{ github.token }}
+
+      - name: Save LTS OOT ccache
+        if: (success() || failure()) && env.LTS_OOT_BUILD_STARTED == '1' && steps.lts-oot-ccache.outputs.cache-hit != 'true'
+        uses: ./gki-build/.github/actions/save-ccache
+        with:
+          path: .ccache-oot
+          ccache-dir: ${{ github.workspace }}/.ccache-oot
+          ccache-maxsize: 1.0G
+          primary-key: ${{ steps.lts-oot-ccache.outputs.cache-primary-key }}
+          own-prefix: ccache-${{ matrix.variant }}-oot-v4-
+          job-status: ${{ job.status }}
+          build-start: ${{ env.CCACHE_BUILD_START }}
+          gh-token: ${{ github.token }}
 
   build-gki:
     needs: [check-changes, tools]
@@ -626,39 +531,10 @@ jobs:
         with:
           path: gki-build
 
-      - name: Enable swap space
-        run: |
-          sudo fallocate -l 16G /swapfile-ci
-          sudo chmod 600 /swapfile-ci
-          sudo mkswap /swapfile-ci
-          sudo swapon /swapfile-ci
-          free -h
-
-      - name: Prepare host build dependencies and mkbootimg
-        run: bash gki-build/.github/scripts/prepare-ak3-host.sh
-
-      - name: Checkout out-of-tree modules
-        uses: actions/checkout@v4
+      - name: Prepare runner and common sources
+        uses: ./gki-build/.github/actions/prepare-runner
         with:
-          repository: meizu20-m2381/android_kernel_meizu_m2381-modules
-          ref: ${{ needs.check-changes.outputs.modules_ref }}
-          path: m2381-modules
-          fetch-depth: 1
-
-      - name: Checkout upstream AnyKernel3
-        uses: actions/checkout@v4
-        with:
-          repository: osm0sis/AnyKernel3
-          ref: "41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1"
-          path: AnyKernel3
-          fetch-depth: 1
-
-      - name: Download shared userspace tools
-        uses: actions/download-artifact@v4
-        with:
-          name: m2381-userspace-tools
-          path: tools-bin
-      - run: chmod +x tools-bin/fastmod tools-bin/ksud tools-bin/ksuinit
+          modules-ref: ${{ needs.check-changes.outputs.modules_ref }}
 
       - name: Fetch official Google GKI artifacts
         run: |
@@ -673,61 +549,10 @@ jobs:
             curl -fsSL --retry 3 "$BASE/$file" -o "prebuilt-gki/$file"
           done
 
-      - name: Mount a short workspace path for Kbuild
-        run: |
-          sudo mkdir -p "$BUILD_ROOT"
-          sudo mount --bind "$GITHUB_WORKSPACE" "$BUILD_ROOT"
-
       - name: Fetch the official ACK and read toolchain revisions
         id: gki-toolchain
-        shell: bash
         working-directory: ${{ env.BUILD_ROOT }}
-        run: |
-          MANIFEST="prebuilt-gki/manifest_$GKI_BUILD_ID.xml"
-          manifest_revision() {
-            python3 - "$MANIFEST" "$1" <<'PYTHON'
-          import re
-          import sys
-          from xml.etree import ElementTree
-
-          project, = (
-              node for node in ElementTree.parse(sys.argv[1]).findall("project")
-              if node.get("path") == sys.argv[2]
-          )
-          revision = project.attrib["revision"]
-          if not re.fullmatch(r"[0-9a-f]{40}", revision):
-              raise SystemExit(f"Expected a pinned commit for {sys.argv[2]}")
-          print(revision)
-          PYTHON
-          }
-          ACK_REF="$(manifest_revision common)"
-          CLANG_REF="$(manifest_revision prebuilts/clang/host/linux-x86)"
-          RUST_REF="$(manifest_revision prebuilts/rust-toolchain/linux-x86)"
-          mkdir -p out-google-bakasu
-          # Retry the whole stream when Gitiles returns a truncated archive.
-          for attempt in 1 2 3; do
-            ack_stage="$(mktemp -d ./google-ack.XXXXXX)"
-            trap 'rm -rf -- "$ack_stage"' EXIT
-            if curl -fsSL "https://android.googlesource.com/kernel/common/+archive/$ACK_REF.tar.gz" \
-                | tar -xz -C "$ack_stage"; then
-              mv -T "$ack_stage" google-ack
-              break
-            fi
-            rm -rf -- "$ack_stage"
-            echo "ACK archive download or extraction failed (attempt $attempt of 3)" >&2
-          done
-          test -f google-ack/build.config.constants
-          bash google-ack/scripts/extract-ikconfig prebuilt-gki/Image > out-google-bakasu/.config
-          CLANG_VERSION="$(sed -n 's/^CLANG_VERSION="\(r[a-z0-9]*\)"$/\1/p' google-ack/build.config.constants)"
-          RUST_ARCHIVE="$(sed -n 's/^RUSTC_VERSION="\([0-9][a-z0-9.]*\)"$/\1/p' google-ack/build.config.constants)"
-          test -n "$CLANG_VERSION"
-          test -n "$RUST_ARCHIVE"
-          {
-            echo "clang_ref=$CLANG_REF"
-            echo "clang_version=$CLANG_VERSION"
-            echo "rust_ref=$RUST_REF"
-            echo "rust_archive=$RUST_ARCHIVE"
-          } >> "$GITHUB_OUTPUT"
+        run: bash gki-build/.github/scripts/fetch-gki-ack.sh
 
       - name: Restore official GKI toolchain
         id: gki-cache
@@ -782,6 +607,16 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "$PWD/toolchain/gki-host/bin" >> "$GITHUB_PATH"
 
+      - name: Prune old GKI toolchain caches (keep only the new version)
+        if: steps.gki-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWN_PREFIX: gki-tools-
+          KEEP_KEYS: |
+            ${{ steps.gki-cache.outputs.cache-primary-key }}
+        run: python3 gki-build/.github/scripts/prune-ccache.py
+
       - name: Save the verified GKI toolchain
         if: steps.gki-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -825,60 +660,7 @@ jobs:
 
       - name: Build BakaSU LKM (kernelsu.ko) for GKI
         working-directory: ${{ env.BUILD_ROOT }}
-        run: |
-          export PATH="$CCACHE_BIN:$GKI_CLANG_BIN:$GKI_RUST_BIN:$PATH"
-          export LIBCLANG_PATH="$GKI_CLANG_BIN/../lib"
-          export LD_LIBRARY_PATH="$GKI_RUST_BIN/../lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-
-          REL="$(sed -n 's/^kernel_release=//p' prebuilt-gki/gki-info.txt)"
-          kbuild=(make -C google-ack O="$PWD/out-google-bakasu" HOSTCC=gcc KERNELRELEASE="$REL" -j"$(nproc)")
-          "${kbuild[@]}" olddefconfig
-          grep -Fxq 'CONFIG_RUST=y' out-google-bakasu/.config
-          grep -Fxq 'CONFIG_CFI_ICALL_NORMALIZE_INTEGERS=y' out-google-bakasu/.config
-          "${kbuild[@]}" modules_prepare
-          cp prebuilt-gki/vmlinux.symvers out-google-bakasu/Module.symvers
-          python3 gki-build/scripts/check-gki-module-abi.py --protected-module-list \
-            google-ack/bazel/modules_private.bzl > out-google-bakasu/protected_module_names_list
-          # Android 17 6.18 GKI exports VFS symbols under the ANDROID_GKI_*
-          # namespace. BakaSU 44011d7b only imports the non-ANDROID namespace,
-          # so backport the upstream one-liner (BakaSU 61cda860) instead of
-          # disabling modpost's namespace check.
-          KSU_INIT=BakaSU/kernel/core/init.c
-          GKI_NS='MODULE_IMPORT_NS("ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");'
-          if ! grep -qF "$GKI_NS" "$KSU_INIT"; then
-            sed -i '/MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");/a\'"$GKI_NS" "$KSU_INIT"
-          fi
-          grep -qF "$GKI_NS" "$KSU_INIT"
-          # modules_prepare doesn't generate the SELinux headers used by BakaSU.
-          "${kbuild[@]}" security/selinux/avc.o
-          # LKM is loaded by ksuinit, which relocates unresolved symbols from
-          # /proc/kallsyms (see docs/KSU_BAKASU_NOTES.md section 12). Limit the
-          # warning override to this module build; the in-tree and vendor
-          # modules built in the other steps keep strict modpost checks.
-          "${kbuild[@]}" \
-            M="$PWD/BakaSU/kernel" \
-            CONFIG_KSU=m CONFIG_KSU_TRACEPOINT_HOOK=y \
-            CONFIG_KSU_MULTI_MANAGER_SUPPORT=y CONFIG_KSU_DEBUG=n \
-            CONFIG_KSU_TOOLKIT_SUPPORT=n KBUILD_MODPOST_WARN=1 modules
-          # init_boot has a fixed 8 MiB partition; DDK/debug-info builds of
-          # kernelsu.ko do not fit. Strip debug info and verify the namespace
-          # imports and vermagic survive before packaging.
-          python3 gki-build/scripts/check-gki-module-abi.py --task-layout \
-            prebuilt-gki/vmlinux BakaSU/kernel/kernelsu.ko
-          llvm-strip --strip-debug BakaSU/kernel/kernelsu.ko
-          llvm-readelf -p .modinfo BakaSU/kernel/kernelsu.ko | grep -qF 'import_ns=ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver'
-          llvm-readelf -p .modinfo BakaSU/kernel/kernelsu.ko | grep -q 'vermagic='
-          # ksuinit resolves LKM relocations from kallsyms, including unexported names.
-          export LC_ALL=C
-          llvm-nm --undefined-only --just-symbol-name BakaSU/kernel/kernelsu.ko | sort -u > ksu-imports.txt
-          awk 'NF >= 3 {print $3}' prebuilt-gki/System.map | sort -u > gki-symbols.txt
-          comm -23 ksu-imports.txt gki-symbols.txt > unresolved-ksu.txt
-          if [ -s unresolved-ksu.txt ]; then
-            cat unresolved-ksu.txt
-            echo "::error::BakaSU LKM imports missing from the official GKI System.map"
-            exit 1
-          fi
-          ls -l BakaSU/kernel/kernelsu.ko
+        run: bash gki-build/.github/scripts/build-gki-bakasu.sh
 
       - name: Build device modules against Google GKI headers
         working-directory: ${{ env.BUILD_ROOT }}
@@ -982,43 +764,18 @@ jobs:
         run: |
           printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$AK3_ZIP" | sha256sum --check
 
-      - name: Decide whether to save GKI ccache
-        id: gki-ccache-save
-        if: (success() || failure()) && env.CCACHE_BUILD_START != '' && steps.gki-ccache.outputs.cache-hit != 'true'
-        env:
-          JOB_STATUS: ${{ job.status }}
-          PRIMARY_KEY: ${{ steps.gki-ccache.outputs.cache-primary-key }}
-          PARTIAL_SUFFIX: -partial-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          ELAPSED=$(( $(date +%s) - CCACHE_BUILD_START ))
-          echo "job.status=${JOB_STATUS} elapsed=${ELAPSED}s"
-          ccache -s || true
-          if [ "${JOB_STATUS}" = "success" ]; then
-            echo "should_save=true" >> "$GITHUB_OUTPUT"
-            echo "save_key=${PRIMARY_KEY}" >> "$GITHUB_OUTPUT"
-          elif [ "${ELAPSED}" -ge 1800 ] && [ -d "${CCACHE_DIR}" ] && [ -n "$(ls -A "${CCACHE_DIR}")" ]; then
-            echo "should_save=true" >> "$GITHUB_OUTPUT"
-            echo "save_key=${PRIMARY_KEY}${PARTIAL_SUFFIX}" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_save=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Prune oldest ccache entries (protect toolchains)
-        if: (success() || failure()) && steps.gki-ccache-save.outputs.should_save == 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OWN_PREFIX: ccache-gki-v4-
-          KEEP_KEYS: |
-            ${{ steps.gki-ccache-save.outputs.save_key }}
-        run: python3 gki-build/.github/scripts/prune-ccache.py
-
       - name: Save GKI ccache
-        if: (success() || failure()) && steps.gki-ccache-save.outputs.should_save == 'true'
-        uses: actions/cache/save@v4
+        if: (success() || failure()) && env.CCACHE_BUILD_START != '' && steps.gki-ccache.outputs.cache-hit != 'true'
+        uses: ./gki-build/.github/actions/save-ccache
         with:
           path: .ccache
-          key: ${{ steps.gki-ccache-save.outputs.save_key }}
+          ccache-dir: ${{ github.workspace }}/.ccache
+          ccache-maxsize: ${{ env.CCACHE_MAXSIZE }}
+          primary-key: ${{ steps.gki-ccache.outputs.cache-primary-key }}
+          own-prefix: ccache-gki-v4-
+          job-status: ${{ job.status }}
+          build-start: ${{ env.CCACHE_BUILD_START }}
+          gh-token: ${{ github.token }}
 
   save-cache:
     needs: [check-changes, build-lts, build-gki]

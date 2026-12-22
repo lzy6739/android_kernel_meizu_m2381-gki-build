@@ -1,0 +1,60 @@
+name: Prepare M2381 AK3 runner
+description: Enable swap, install host dependencies, check out modules/AnyKernel3, download tools-bin, and bind-mount BUILD_ROOT.
+
+inputs:
+  modules-ref:
+    description: Commit SHA or ref for android_kernel_meizu_m2381-modules
+    required: true
+  host-args:
+    description: Extra arguments for prepare-ak3-host.sh (e.g. "cmake")
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Enable swap space
+      shell: bash
+      run: |
+        sudo fallocate -l 16G /swapfile-ci
+        sudo chmod 600 /swapfile-ci
+        sudo mkswap /swapfile-ci
+        sudo swapon /swapfile-ci
+        free -h
+
+    - name: Prepare host build dependencies and mkbootimg
+      shell: bash
+      run: bash gki-build/.github/scripts/prepare-ak3-host.sh ${{ inputs.host-args }}
+
+    - name: Checkout out-of-tree modules
+      uses: actions/checkout@v4
+      with:
+        repository: meizu20-m2381/android_kernel_meizu_m2381-modules
+        ref: ${{ inputs.modules-ref }}
+        path: m2381-modules
+        fetch-depth: 1
+
+    - name: Checkout upstream AnyKernel3
+      uses: actions/checkout@v4
+      with:
+        repository: osm0sis/AnyKernel3
+        ref: "41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1"
+        path: AnyKernel3
+        fetch-depth: 1
+
+    - name: Download shared userspace tools
+      uses: actions/download-artifact@v4
+      with:
+        name: m2381-userspace-tools
+        path: tools-bin
+
+    - name: Mark shared userspace tools executable
+      shell: bash
+      run: chmod +x tools-bin/*
+
+    - name: Mount a short workspace path for Kbuild
+      shell: bash
+      run: |
+        # qcacld's include flags can exceed Linux's per-argument limit.
+        sudo mkdir -p "$BUILD_ROOT"
+        sudo mount --bind "$GITHUB_WORKSPACE" "$BUILD_ROOT"
