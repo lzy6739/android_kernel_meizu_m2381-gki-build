@@ -26,11 +26,14 @@ DEBUG_CFGS=(
 
 if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
   # SM8550 has no hardware MTE (ARM64_MTE=n), so use KASAN_SW_TAGS instead of KASAN_HW_TAGS.
+  # KASAN_SW_TAGS stack instrumentation inflates frames beyond the default
+  # 2048-byte warning limit (e.g. qcacld dp_rx_err_process: 2224 bytes).
   args=()
   for cfg in "${DEBUG_CFGS[@]}"; do
     args+=(-e "$cfg")
   done
-  ./ack-6.18-lts/scripts/config --file out-kernel/.config "${args[@]}"
+  ./ack-6.18-lts/scripts/config --file out-kernel/.config "${args[@]}" \
+    --set-val FRAME_WARN 3072
 fi
 
 if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
@@ -50,6 +53,9 @@ if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
   for cfg in "${DEBUG_CFGS[@]}"; do
     grep -Fxq "CONFIG_${cfg}=y" out-kernel/.config
   done
+  grep -Fxq 'CONFIG_FRAME_WARN=3072' out-kernel/.config
+else
+  grep -Fxq 'CONFIG_FRAME_WARN=2048' out-kernel/.config
 fi
 if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
   ! grep -Fxq 'CONFIG_AUTOFDO_CLANG=y' out-kernel/.config
