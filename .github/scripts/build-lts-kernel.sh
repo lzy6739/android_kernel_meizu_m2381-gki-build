@@ -15,25 +15,40 @@ make -C ack-6.18-lts O="$PWD/out-kernel" gki_defconfig m2381_lts.config
 
 DEBUG_CFGS=(
   STACKPROTECTOR STACKPROTECTOR_STRONG
+  HARDENED_USERCOPY DEBUG_LIST BUG_ON_DATA_CORRUPTION
+  PAGE_OWNER MEM_ALLOC_PROFILING
+  KASAN KASAN_SW_TAGS KASAN_OUTLINE KASAN_VMALLOC KASAN_EXTRA_INFO
+  UBSAN UBSAN_BOUNDS UBSAN_ARRAY_BOUNDS
+)
+
+DEBUG_DISABLED_CFGS=(
+  KASAN_INLINE KASAN_STACK
+  UBSAN_TRAP
   CFI CFI_ICALL_NORMALIZE_INTEGERS
-  SHADOW_CALL_STACK FORTIFY_SOURCE
-  HARDENED_USERCOPY HARDENED_USERCOPY_DEFAULT_ON
-  SLAB_FREELIST_HARDENED MEM_ALLOC_PROFILING PAGE_OWNER
-  KASAN KASAN_SW_TAGS KASAN_VMALLOC
-  UBSAN UBSAN_TRAP UBSAN_BOUNDS UBSAN_ARRAY_BOUNDS UBSAN_LOCAL_BOUNDS
-  INIT_ON_ALLOC_DEFAULT_ON
+  SHADOW_CALL_STACK
+  SLAB_FREELIST_HARDENED INIT_ON_ALLOC_DEFAULT_ON
+  FORTIFY_SOURCE
 )
 
 if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
   # SM8550 has no hardware MTE (ARM64_MTE=n), so use KASAN_SW_TAGS instead of KASAN_HW_TAGS.
-  # KASAN_SW_TAGS stack instrumentation inflates frames beyond the default
-  # 2048-byte warning limit (e.g. qcacld dp_rx_err_process: 2224 bytes).
+  # Keep only deterministic diagnostics: KASAN_SW_TAGS + outline, non-trapping UBSAN,
+  # stack protector, hardened usercopy, list/data-corruption checks, page owner and
+  # mem alloc profiling. KASAN_STACK=n avoids Clang stack instrumentation inflating
+  # frames/code (llvm/pr38809); KASAN_EXTRA_INFO records alloc/free CPU and timestamps.
+  # Disable hardening options that differ from lts so they neither mask bugs nor
+  # introduce unrelated boot crashes: CFI, shadow call stack, SLAB freelist hardening,
+  # init-on-alloc, FORTIFY_SOURCE. UBSAN_LOCAL_BOUNDS is trap-only
+  # (def_bool UBSAN_ARRAY_BOUNDS && UBSAN_TRAP), so it is disabled with UBSAN_TRAP.
   args=()
   for cfg in "${DEBUG_CFGS[@]}"; do
     args+=(-e "$cfg")
   done
+  for cfg in "${DEBUG_DISABLED_CFGS[@]}"; do
+    args+=(-d "$cfg")
+  done
   ./ack-6.18-lts/scripts/config --file out-kernel/.config "${args[@]}" \
-    --set-val FRAME_WARN 3072
+    --set-val FRAME_WARN 2048
 fi
 
 if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
@@ -53,7 +68,11 @@ if [ "${LTS_VARIANT:-lts}" = "lts-debug" ]; then
   for cfg in "${DEBUG_CFGS[@]}"; do
     grep -Fxq "CONFIG_${cfg}=y" out-kernel/.config
   done
-  grep -Fxq 'CONFIG_FRAME_WARN=3072' out-kernel/.config
+  for cfg in "${DEBUG_DISABLED_CFGS[@]}"; do
+    ! grep -Fxq "CONFIG_${cfg}=y" out-kernel/.config
+  done
+  ! grep -Fxq 'CONFIG_UBSAN_LOCAL_BOUNDS=y' out-kernel/.config
+  grep -Fxq 'CONFIG_FRAME_WARN=2048' out-kernel/.config
 else
   grep -Fxq 'CONFIG_FRAME_WARN=2048' out-kernel/.config
 fi
