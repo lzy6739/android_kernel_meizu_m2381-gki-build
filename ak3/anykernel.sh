@@ -180,21 +180,34 @@ ui_print "  rollback: fastboot flash boot$SLOT $BACKUP_DIR/boot$SLOT.img (etc.)"
 ui_print " ";
 ui_print "=== [3/7] prepare ksud and the runtime hooks ===";
 KSUD=/data/adb/ksud;
-KSUD_BAK=/data/adb/ksud.bak-m2381-ak3;
+KSUD_BAK="$BACKUP_DIR/ksud";
 KSUD_HAD_ORIG=0;
 KSUD_REPLACED=0;
 INSTALL_OK=0;
 
 # Any failure from the ksud replacement until the final sync must put the
-# original ksud back. The backup lives in /data/adb so mv stays on one
-# filesystem and survives the later "rm -rf $WORK".
+# original ksud back. The backup lives beside the partition image backups in
+# $BACKUP_DIR; restoring stages it back on /data/adb so mv stays on one
+# filesystem.
+m2381_restore_ksud() {
+  restore_dir=$(mktemp -d /data/adb/.ksud-restore.XXXXXX) || return 1;
+  if cp -a "$KSUD_BAK" "$restore_dir/ksud" &&
+    mv -f "$restore_dir/ksud" "$KSUD"; then
+    chcon u:object_r:ksu_file:s0 "$KSUD" 2>/dev/null || true;
+    rm -rf "$restore_dir";
+    return 0;
+  fi;
+  rm -rf "$restore_dir";
+  return 1;
+}
+
 m2381_on_exit() {
   rc=$?;
   if [ "$INSTALL_OK" = 1 ] || [ "$KSUD_REPLACED" != 1 ]; then
     exit "$rc";
   fi;
   if [ "$KSUD_HAD_ORIG" = 1 ]; then
-    if mv -f "$KSUD_BAK" "$KSUD"; then
+    if m2381_restore_ksud; then
       sync;
       ui_print "  restored original $KSUD from $KSUD_BAK";
     else
@@ -213,6 +226,7 @@ trap m2381_on_exit EXIT;
 rm -f "$KSUD_BAK" || abort "remove stale ksud backup failed";
 if [ -f "$KSUD" ] || [ -L "$KSUD" ]; then
   cp -a "$KSUD" "$KSUD_BAK" || abort "backup ksud failed";
+  sync || abort "sync ksud backup failed";
   KSUD_HAD_ORIG=1;
   ui_print "  backed up $KSUD -> $KSUD_BAK";
 else
@@ -301,7 +315,7 @@ ui_print "  active payload: $PAYLOAD";
 ui_print " ";
 ui_print "=== install complete ===";
 ui_print "  kernel : @RELEASE@ (@KERNEL_NAME@)";
-ui_print "  backup : $BACKUP_DIR";
+ui_print "  backup : $BACKUP_DIR (partitions, hooks and ksud)";
 ui_print "  reboot to apply. verify with:";
 ui_print "    adb shell uname -r";
 ui_print "    adb shell su -c 'tail $PAYLOAD/load.log'";
