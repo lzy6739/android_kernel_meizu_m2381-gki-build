@@ -2,10 +2,45 @@
 # Apply shared M2381 hardware DTB overrides for both lts and gki modes.
 set -euo pipefail
 
-DTB_PATH="${1:?usage: $0 <dtb-path>}"
+ENABLE_ETE=0
+dtb_args=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --enable-ete) ENABLE_ETE=1; shift ;;
+    -*) echo "ERROR: unknown option: $1" >&2; exit 1 ;;
+    *) dtb_args+=("$1"); shift ;;
+  esac
+done
+[ "${#dtb_args[@]}" -eq 1 ] || { echo "usage: $0 [--enable-ete] <dtb-path>" >&2; exit 1; }
+DTB_PATH="${dtb_args[0]}"
 [ -s "$DTB_PATH" ] || { echo "ERROR: missing DTB: $DTB_PATH" >&2; exit 1; }
 command -v fdtput >/dev/null 2>&1 || { echo "ERROR: fdtput not found (install device-tree-compiler)" >&2; exit 1; }
 
 # Declare 3 xHCI interrupters on dwc3@a600000 (/bits/ 16 <3> -> [00 03])
 # so standalone/dwc3 can allocate secondary interrupter 2 for USB-C audio offload.
 fdtput -t bx "$DTB_PATH" /soc/ssusb@a600000/dwc3@a600000 num-hc-interrupters 00 03
+
+if [ "$ENABLE_ETE" = "1" ]; then
+  command -v fdtget >/dev/null 2>&1 || { echo "ERROR: fdtget not found (install device-tree-compiler)" >&2; exit 1; }
+  # Enable the CoreSight ETE -> funnel/replicator -> ETR trace path. The stock
+  # lts DTB leaves these intermediate nodes disabled; only ETE capture builds
+  # (LTS_NO_AUTOFDO) opt in via --enable-ete.
+  ETE_NODES=(
+    /soc/funnel@13810000
+    /soc/funnel@10042000
+    /soc/funnel@10045000
+    /soc/funnel@10b04000
+    /soc/tmc@10b05000
+    /soc/replicator@10b06000
+    /soc/replicator@10046000
+    /soc/replicator@1004e000
+  )
+  for node in "${ETE_NODES[@]}"; do
+    fdtput -t s "$DTB_PATH" "$node" status okay
+    status=$(fdtget -t s "$DTB_PATH" "$node" status)
+    [ "$status" = "okay" ] || {
+      echo "ERROR: failed to enable ETE node $node (status=$status)" >&2
+      exit 1
+    }
+  done
+fi

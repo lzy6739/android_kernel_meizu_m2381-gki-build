@@ -18,6 +18,7 @@ KSUD_BIN=""
 AK3_TEMPLATE=""
 OUT_ZIP=""
 WORK_DIR=""
+ENABLE_ETE=false
 
 usage() {
   cat <<USAGE
@@ -34,7 +35,8 @@ Usage: $0 \
   --ksud <path/to/ksud> \
   --ak3-template <dir/AnyKernel3> \
   --out-zip <output.zip> \
-  [--work-dir <tmp-work-dir>]
+  [--work-dir <tmp-work-dir>] \
+  [--enable-ete]
 USAGE
   exit 1
 }
@@ -54,6 +56,7 @@ while [ "$#" -gt 0 ]; do
     --ak3-template)   AK3_TEMPLATE="$2"; shift 2 ;;
     --out-zip)        OUT_ZIP="$2"; shift 2 ;;
     --work-dir)       WORK_DIR="$2"; shift 2 ;;
+    --enable-ete)     ENABLE_ETE=true; shift ;;
     *) echo "Unknown arg: $1" >&2; usage ;;
   esac
 done
@@ -86,6 +89,11 @@ case "$MODE" in
     ;;
   *) echo "Unknown mode: $MODE" >&2; usage ;;
 esac
+
+if [ "$ENABLE_ETE" = "true" ] && [ "$MODE" != "lts" ]; then
+  echo "ERROR: --enable-ete is only supported in lts mode" >&2
+  exit 1
+fi
 
 if [ -z "$WORK_DIR" ]; then
   WORK_DIR="$(mktemp -d /tmp/m2381-ak3.XXXXXX)"
@@ -180,6 +188,29 @@ PL_DIR="$WORK_DIR/payload-stage"
 mkdir -p "$PL_DIR"
 PL_RES=$(stage_ko_and_filter_list "$PL_DIR" "$REPO_ROOT/configs/modules.load" "$PL_DIR/modules.load")
 echo "    runtime payload modules staged: $PL_RES"
+# ETE trace capture builds ship CoreSight link/source modules in the runtime
+# payload directory for on-demand insmod. They are intentionally left out of
+# modules.load so normal boot does not load them.
+if [ "$ENABLE_ETE" = "true" ]; then
+  for bname in coresight-funnel.ko coresight-replicator.ko coresight-etm4x.ko; do
+    if [[ -z "${MODULE_PATH[$bname]+set}" ]]; then
+      echo "ERROR: missing freshly built ETE module: $bname" >&2
+      exit 1
+    fi
+    [ ! -e "$PL_DIR/$bname" ] ||
+      { echo "ERROR: ETE module $bname already staged via modules.load" >&2; exit 1; }
+    cp -f -- "${MODULE_PATH[$bname]}" "$PL_DIR/$bname"
+    echo "    ETE module staged for on-demand insmod: $bname"
+  done
+  if [[ -n "${MODULE_PATH[coresight-trbe.ko]+set}" ]]; then
+    [ ! -e "$PL_DIR/coresight-trbe.ko" ] ||
+      { echo "ERROR: ETE module coresight-trbe.ko already staged via modules.load" >&2; exit 1; }
+    cp -f -- "${MODULE_PATH[coresight-trbe.ko]}" "$PL_DIR/coresight-trbe.ko"
+    echo "    ETE module staged for on-demand insmod: coresight-trbe.ko"
+  else
+    echo "    coresight-trbe.ko not built; skipping optional TRBE module"
+  fi
+fi
 install -m 0755 "$REPO_ROOT/runtime/loader.sh" "$PL_DIR/loader.sh"
 install -m 0755 "$FASTMOD_BIN" "$PL_DIR/fastmod"
 (
@@ -242,8 +273,14 @@ else
 fi
 VB_DTB="$VB_DIR/vendor_boot.dtb"
 cp -f "$VB_DTB_SRC" "$VB_DTB"
-bash "$SCRIPT_DIR/patch-vb-dtb.sh" "$VB_DTB"
-echo "    vendor_boot DTB ($MODE): $VB_DTB_SRC (patched -> $VB_DTB)"
+if [ "$ENABLE_ETE" = "true" ]; then
+  bash "$SCRIPT_DIR/patch-vb-dtb.sh" --enable-ete "$VB_DTB"
+  DTB_PATCH_NOTE=", ETE routing enabled"
+else
+  bash "$SCRIPT_DIR/patch-vb-dtb.sh" "$VB_DTB"
+  DTB_PATCH_NOTE=""
+fi
+echo "    vendor_boot DTB ($MODE): $VB_DTB_SRC (patched -> $VB_DTB$DTB_PATCH_NOTE)"
 mkbootimg \
   --header_version 4 \
   --pagesize 0x00001000 \

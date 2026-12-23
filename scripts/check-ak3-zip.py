@@ -11,7 +11,15 @@ import zipfile
 from pathlib import Path
 
 
-def verify(package, image, mode, release, signed_dir):
+ETE_REQUIRED_MODULES = {
+    "coresight-funnel.ko", "coresight-replicator.ko", "coresight-etm4x.ko",
+}
+ETE_OPTIONAL_MODULES = {"coresight-trbe.ko"}
+
+
+def verify(package, image, mode, release, signed_dir, allow_ete_extra=False):
+    if allow_ete_extra and mode != "lts":
+        raise ValueError("--allow-ete-extra is only supported in lts mode")
     with zipfile.ZipFile(package) as archive:
         if bad_entry := archive.testzip():
             raise ValueError(f"ZIP CRC failed for {bad_entry}")
@@ -63,9 +71,21 @@ def verify(package, image, mode, release, signed_dir):
         if manifest_names != expected_names or set(files) != expected_names | {"SHA256SUMS"}:
             raise ValueError("payload manifest and file list differ")
         requested = files["modules.load"].decode().splitlines()
-        if len(requested) != len(set(requested)) or set(requested) != {
-            name for name in files if name.endswith(".ko")
-        }:
+        payload_modules = {name for name in files if name.endswith(".ko")}
+        unlisted_modules = payload_modules - set(requested)
+        if allow_ete_extra:
+            leaked_ete = set(requested) & (ETE_REQUIRED_MODULES | ETE_OPTIONAL_MODULES)
+            if leaked_ete:
+                raise ValueError(f"ETE modules must not be in modules.load: {sorted(leaked_ete)}")
+            missing_ete = ETE_REQUIRED_MODULES - unlisted_modules
+            if missing_ete:
+                raise ValueError(f"missing on-demand ETE payload modules: {sorted(missing_ete)}")
+            unexpected = unlisted_modules - ETE_REQUIRED_MODULES - ETE_OPTIONAL_MODULES
+            if unexpected:
+                raise ValueError(f"unlisted payload modules: {sorted(unexpected)}")
+        elif unlisted_modules:
+            raise ValueError("modules.load does not match the payload modules")
+        if len(requested) != len(set(requested)) or not set(requested) <= payload_modules:
             raise ValueError("modules.load does not match the payload modules")
         if files["kernel.release"].decode().strip() != release:
             raise ValueError("payload kernel release differs from the selected build")
@@ -92,5 +112,9 @@ def verify(package, image, mode, release, signed_dir):
 
 
 if __name__ == "__main__":
-    package, image, mode, release, *signed = sys.argv[1:]
-    verify(Path(package), Path(image), mode, release, Path(signed[0]) if signed else None)
+    args = sys.argv[1:]
+    allow_ete_extra = "--allow-ete-extra" in args
+    args = [arg for arg in args if arg != "--allow-ete-extra"]
+    package, image, mode, release, *signed = args
+    verify(Path(package), Path(image), mode, release, Path(signed[0]) if signed else None,
+           allow_ete_extra)

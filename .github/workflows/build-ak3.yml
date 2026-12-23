@@ -448,8 +448,10 @@ jobs:
         run: |
           REL="$(cat out-kernel/include/config/kernel.release)"
           SUFFIX=""
+          PACK_ARGS=()
           if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
             SUFFIX="-noafdo"
+            PACK_ARGS+=(--enable-ete)
           fi
           OUT_ZIP="$PWD/out/meizu20-ak3-${LTS_VARIANT:-lts}-${REL}${SUFFIX}-full.zip"
           ./gki-build/scripts/pack-ak3.sh \
@@ -462,7 +464,8 @@ jobs:
             --ksud tools-bin/ksud \
             --ak3-template AnyKernel3 \
             --work-dir "$PWD/out-ak3-pack" \
-            --out-zip "$OUT_ZIP"
+            --out-zip "$OUT_ZIP" \
+            "${PACK_ARGS[@]}"
           if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
             zip -j -9 "$OUT_ZIP" out-kernel/vmlinux
           fi
@@ -474,8 +477,12 @@ jobs:
         run: |
           bash gki-build/scripts/check-ak3-modules.sh out-ak3-pack/vb/rd out-ak3-pack/payload-stage \
             "${{ steps.pack.outputs.release }}" out-kernel/Module.symvers out-kernel
+          ZIP_CHECK_ARGS=()
+          if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
+            ZIP_CHECK_ARGS+=(--allow-ete-extra)
+          fi
           python3 gki-build/scripts/check-ak3-zip.py "${{ steps.pack.outputs.zip }}" out-kernel/arch/arm64/boot/Image \
-            lts "${{ steps.pack.outputs.release }}"
+            lts "${{ steps.pack.outputs.release }}" "${ZIP_CHECK_ARGS[@]}"
 
       - name: Upload LTS AK3 package artifact
         id: upload-ak3
