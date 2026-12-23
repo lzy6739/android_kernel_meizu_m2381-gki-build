@@ -19,6 +19,14 @@ def verify(package, image, mode, release, signed_dir):
         for partition in ("boot", "init_boot", "vendor_boot", "dtbo"):
             if not archive.getinfo(f"images/{partition}.img").file_size:
                 raise ValueError(f"empty image for {partition}")
+        for runtime_file in (
+            "payload/init.m2381-gki.rc",
+            "payload/m2381-618-loader.sh",
+            "payload/m2381-payload-cleanup.sh",
+            "payload/m2381-loglevel.sh",
+        ):
+            if not archive.getinfo(runtime_file).file_size:
+                raise ValueError(f"empty runtime file {runtime_file}")
         if not archive.getinfo("payload/ksud").file_size:
             raise ValueError("empty ksud fallback")
 

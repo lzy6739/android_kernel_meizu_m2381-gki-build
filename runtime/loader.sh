@@ -1,4 +1,5 @@
 #!/system/bin/sh
+export PATH=/system/bin:/vendor/bin
 set -u
 payload=$(cd "$(dirname "$0")" && pwd) || exit 1
 mode=${1:-load}
@@ -16,6 +17,12 @@ case "$mode" in
 esac
 
 if [ "$mode" = load ]; then
+    if [ -f "$payload/load.log" ]; then
+        log_size=$(wc -c < "$payload/load.log" 2>/dev/null || echo 0)
+        if [ "${log_size:-0}" -ge 262144 ]; then
+            mv -f "$payload/load.log" "$payload/load.log.1" 2>/dev/null || : > "$payload/load.log"
+        fi
+    fi
     exec >>"$payload/load.log" 2>&1
     printf "\nStarting %s (%s)\n" "$(date)" "$kver"
 fi
@@ -45,6 +52,50 @@ else
     done < modules.load
 fi
 
+# Trigger WLAN cold-boot calibration (init.target.rc ran before runtime modules loaded).
+if [ -e /sys/kernel/cnss/fs_ready ]; then
+    echo 1 > /sys/kernel/cnss/fs_ready 2>/dev/null || true
+fi
+if [ -e /dev/mz_rpmb_ctl ]; then
+    chown system:system /dev/mz_rpmb_ctl 2>/dev/null || true
+    chmod 0660 /dev/mz_rpmb_ctl 2>/dev/null || true
+fi
+if [ -e /dev/lirc0 ]; then
+    chown system:system /dev/lirc0 2>/dev/null || true
+    chmod 0777 /dev/lirc0 2>/dev/null || true
+fi
+if [ -e /sys/class/rc/rc0/transmit ]; then
+    chown system:system /sys/class/rc/rc0/transmit 2>/dev/null || true
+    chmod 0666 /sys/class/rc/rc0/transmit 2>/dev/null || true
+fi
+if [ -e /dev/aw8697_haptic ]; then
+    chown system:system /dev/aw8697_haptic 2>/dev/null || true
+    chmod 0777 /dev/aw8697_haptic 2>/dev/null || true
+fi
+if [ -e /dev/ndt ]; then
+    chown system:system /dev/ndt 2>/dev/null || true
+    chmod 0666 /dev/ndt 2>/dev/null || true
+fi
+if [ -d /sys/cs_press/cs_press ]; then
+    chown system:system /sys/cs_press/cs_press/sleep /sys/cs_press/cs_press/cal_data /sys/cs_press/cs_press/force_value /sys/cs_press/cs_press/shortcut_key 2>/dev/null || true
+    chmod 0666 /sys/cs_press/cs_press/sleep /sys/cs_press/cs_press/cal_data /sys/cs_press/cs_press/force_value /sys/cs_press/cs_press/shortcut_key 2>/dev/null || true
+fi
+if [ -d /proc/cs_press ]; then
+    chown system:system /proc/cs_press/sleep /proc/cs_press/cal_data /proc/cs_press/left_press_trig /proc/cs_press/right_press_trig /proc/cs_press/read_force_data 2>/dev/null || true
+    chmod 0666 /proc/cs_press/sleep /proc/cs_press/cal_data /proc/cs_press/left_press_trig /proc/cs_press/right_press_trig /proc/cs_press/read_force_data 2>/dev/null || true
+fi
+if [ -e /dev/dtof_only ]; then
+    chown system:system /dev/dtof_only 2>/dev/null || true
+    chmod 0666 /dev/dtof_only 2>/dev/null || true
+fi
+if [ -e /dev/stmvl53l1_ranging ]; then
+    chown system:system /dev/stmvl53l1_ranging 2>/dev/null || true
+    chmod 0666 /dev/stmvl53l1_ranging 2>/dev/null || true
+fi
+if [ -e /sys/class/meizu/dtof/timing_budget ]; then
+    chown system:input /sys/class/meizu/dtof/timing_budget 2>/dev/null || true
+    chmod 0660 /sys/class/meizu/dtof/timing_budget 2>/dev/null || true
+fi
 if [ -w /proc/sys/walt/panic_on_walt_bug ]; then
     echo 1162141240 > /proc/sys/walt/panic_on_walt_bug
 fi
@@ -56,15 +107,18 @@ if [ -d /sys/class/meizu/motor ]; then
     chmod 0660 /sys/class/meizu/motor/haptic_audio 2>/dev/null || true
 fi
 if [ -e /sys/class/timed_output/vibrator/enable ]; then
-    chown system:system /sys/class/timed_output/vibrator/enable
-    chmod 0666 /sys/class/timed_output/vibrator/enable
+    chown system:system /sys/class/timed_output/vibrator/enable 2>/dev/null || true
+    chmod 0666 /sys/class/timed_output/vibrator/enable 2>/dev/null || true
 fi
 if [ -e /sys/class/qcom-haptics/primitive_duration ]; then
-    chown system:system /sys/class/qcom-haptics/primitive_duration
-    chmod 0600 /sys/class/qcom-haptics/primitive_duration
+    chown system:system /sys/class/qcom-haptics/primitive_duration 2>/dev/null || true
+    chmod 0600 /sys/class/qcom-haptics/primitive_duration 2>/dev/null || true
 fi
 if [ -e /dev/nq-nci ]; then
-    setprop ctl.restart nqnfc_2_0_hal_service
+    setprop ctl.restart nqnfc_2_0_hal_service 2>/dev/null || true
+fi
+if [ -e /dev/rtc0 ]; then
+    setprop ctl.restart time_daemon 2>/dev/null || true
 fi
 if [ -r /sys/class/tty/ttyMZH0/dev ] && [ ! -e /dev/ttyHS0 ]; then
     IFS=: read -r maj min < /sys/class/tty/ttyMZH0/dev

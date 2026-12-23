@@ -160,7 +160,7 @@ m2381_verify_payload() (
     sha256sum -c SHA256SUMS >/dev/null;
 )
 m2381_verify_payload "$PAYLOAD_STAGE" || abort "payload verification failed";
-for file in ksud init.m2381-gki.rc 00-m2381-618-loader.sh 00-m2381-payload-cleanup.sh 00-m2381-loglevel.sh; do
+for file in ksud init.m2381-gki.rc m2381-618-loader.sh m2381-payload-cleanup.sh m2381-loglevel.sh; do
   [ -s "$AKHOME/payload/$file" ] || abort "missing payload/$file";
 done;
 ui_print "  verified $(wc -l < "$PAYLOAD_STAGE/modules.load") runtime modules";
@@ -178,7 +178,7 @@ sync || abort "sync partition backups failed";
 ui_print "  rollback: fastboot flash boot$SLOT $BACKUP_DIR/boot$SLOT.img (etc.)";
 
 ui_print " ";
-ui_print "=== [3/7] prepare ksud and the runtime hooks ===";
+ui_print "=== [3/7] prepare ksud and init-driven runtime scripts ===";
 KSUD=/data/adb/ksud;
 KSUD_BAK="$BACKUP_DIR/ksud";
 KSUD_HAD_ORIG=0;
@@ -245,19 +245,31 @@ INSTALLED_SHA=$(sha256sum < "$KSUD") || abort "hash installed ksud failed";
 ui_print "  installed bundled ksud (sha256 ${INSTALLED_SHA%% *})";
 
 ui_print " ";
-mkdir -p /data/adb/post-fs-data.d || abort "cannot create post-fs-data.d";
-HOOK=/data/adb/post-fs-data.d/00-m2381-618-loader.sh;
-if [ -f "$HOOK" ]; then
-  cp -p "$HOOK" "$BACKUP_DIR/" || abort "backup of previous hook failed";
-  if [ ! -f /data/adb/.m2381-legacy-loader.sh ] &&
-    ! grep -Fxq '# M2381 AK3 payload dispatcher' "$HOOK"; then
-    cp -p "$HOOK" /data/adb/.m2381-legacy-loader.sh || abort "preserve legacy loader failed";
+LOADER=/data/adb/m2381-618-loader.sh;
+CLEANUP=/data/adb/m2381-payload-cleanup.sh;
+LOGLEVEL=/data/adb/m2381-loglevel.sh;
+
+for prev in "$LOADER" "$CLEANUP" "$LOGLEVEL"   /data/adb/post-fs-data.d/00-m2381-618-loader.sh   /data/adb/boot-completed.d/00-m2381-payload-cleanup.sh   /data/adb/boot-completed.d/00-m2381-loglevel.sh; do
+  if [ -f "$prev" ]; then
+    cp -p "$prev" "$BACKUP_DIR/" || abort "backup of previous hook $prev failed";
   fi;
+done;
+LEGACY_HOOK=/data/adb/post-fs-data.d/00-m2381-618-loader.sh;
+if [ -f "$LEGACY_HOOK" ] && [ ! -f /data/adb/.m2381-legacy-loader.sh ] &&
+  ! grep -Fxq '# M2381 AK3 payload dispatcher' "$LEGACY_HOOK"; then
+  cp -p "$LEGACY_HOOK" /data/adb/.m2381-legacy-loader.sh || abort "preserve legacy loader failed";
 fi;
-HOOK_STAGE=$(mktemp /data/adb/post-fs-data.d/.m2381-loader.XXXXXX) || abort "cannot stage hook";
-cp -f "$AKHOME/payload/00-m2381-618-loader.sh" "$HOOK_STAGE" &&
-  chmod 0755 "$HOOK_STAGE" || abort "stage hook failed";
-ui_print "  $HOOK";
+
+LOADER_STAGE=$(mktemp /data/adb/.m2381-loader.XXXXXX) || abort "cannot stage loader";
+cp -f "$AKHOME/payload/m2381-618-loader.sh" "$LOADER_STAGE" &&
+  chmod 0755 "$LOADER_STAGE" || abort "stage loader failed";
+CLEANUP_STAGE=$(mktemp /data/adb/.m2381-cleanup.XXXXXX) || abort "cannot stage cleanup script";
+cp -f "$AKHOME/payload/m2381-payload-cleanup.sh" "$CLEANUP_STAGE" &&
+  chmod 0755 "$CLEANUP_STAGE" || abort "stage cleanup script failed";
+LOGLEVEL_STAGE=$(mktemp /data/adb/.m2381-loglevel.XXXXXX) || abort "cannot stage loglevel script";
+cp -f "$AKHOME/payload/m2381-loglevel.sh" "$LOGLEVEL_STAGE" &&
+  chmod 0755 "$LOGLEVEL_STAGE" || abort "stage loglevel script failed";
+ui_print "  staged $LOADER, $CLEANUP, $LOGLEVEL";
 
 ui_print " ";
 ui_print "=== [4/7] install first-stage init rc into /metadata ===";
@@ -293,20 +305,12 @@ if ! mv -T "$PAYLOAD_STAGE" "$PAYLOAD"; then
   [ ! -e "$WORK/previous" ] || mv -T "$WORK/previous" "$PAYLOAD";
   abort "activate payload failed";
 fi;
-mv -f "$HOOK_STAGE" "$HOOK" || abort "activate hook failed";
-CLEANUP=/data/adb/boot-completed.d/00-m2381-payload-cleanup.sh;
-mkdir -p /data/adb/boot-completed.d || abort "cannot create boot-completed.d";
-CLEANUP_STAGE=$(mktemp /data/adb/boot-completed.d/.m2381-cleanup.XXXXXX) || abort "cannot stage cleanup hook";
-cp -f "$AKHOME/payload/00-m2381-payload-cleanup.sh" "$CLEANUP_STAGE" &&
-  chmod 0755 "$CLEANUP_STAGE" &&
-  mv -f "$CLEANUP_STAGE" "$CLEANUP" || abort "activate cleanup hook failed";
-LOGLEVEL=/data/adb/boot-completed.d/00-m2381-loglevel.sh;
-LOGLEVEL_STAGE=$(mktemp /data/adb/boot-completed.d/.m2381-loglevel.XXXXXX) || abort "cannot stage loglevel hook";
-cp -f "$AKHOME/payload/00-m2381-loglevel.sh" "$LOGLEVEL_STAGE" &&
-  chmod 0755 "$LOGLEVEL_STAGE" &&
-  mv -f "$LOGLEVEL_STAGE" "$LOGLEVEL" || abort "activate loglevel hook failed";
+mv -f "$LOADER_STAGE" "$LOADER" || abort "activate loader failed";
+mv -f "$CLEANUP_STAGE" "$CLEANUP" || abort "activate cleanup script failed";
+mv -f "$LOGLEVEL_STAGE" "$LOGLEVEL" || abort "activate loglevel script failed";
+rm -f /data/adb/post-fs-data.d/00-m2381-*   /data/adb/boot-completed.d/00-m2381-* || true;
 rm -rf "$WORK" || abort "remove temporary payload files failed";
-sync || abort "sync active payload and hook failed";
+sync || abort "sync active payload and runtime scripts failed";
 INSTALL_OK=1;
 trap - EXIT;
 ui_print "  active payload: $PAYLOAD";
@@ -316,9 +320,11 @@ ui_print " ";
 ui_print "=== install complete ===";
 ui_print "  kernel : @RELEASE@ (@KERNEL_NAME@)";
 ui_print "  backup : $BACKUP_DIR (partitions, hooks and ksud)";
+ui_print "  boot   : init-driven via /metadata/m2381-gki61832/init.m2381-gki.rc (no ksud dependency)";
 ui_print "  reboot to apply. verify with:";
 ui_print "    adb shell uname -r";
+ui_print "    adb shell su -c 'cat /data/adb/m2381-loader-last.log'";
 ui_print "    adb shell su -c 'tail $PAYLOAD/load.log'";
-ui_print "    adb logcat -d -s m2381-loader";
+ui_print "    adb shell su -c 'dmesg | grep -E \"m2381-(gki|loader)\"'";
 ui_print " ";
 

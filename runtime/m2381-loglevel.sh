@@ -1,4 +1,5 @@
 #!/system/bin/sh
+export PATH=/system/bin:/vendor/bin
 case "$(uname -r)" in
     6.18.*) ;;
     *) exit 0 ;;

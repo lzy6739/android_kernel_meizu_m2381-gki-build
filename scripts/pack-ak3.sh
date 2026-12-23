@@ -284,9 +284,9 @@ fi
   tar --owner=0 --group=0 --numeric-owner -cf "$AK_DIR/payload/data-modules.tar" ./*
 )
 install -m 0755 "$KSUD_BIN" "$AK_DIR/payload/ksud"
-install -m 0755 "$REPO_ROOT/runtime/00-m2381-618-loader.sh" "$AK_DIR/payload/00-m2381-618-loader.sh"
-install -m 0755 "$REPO_ROOT/runtime/00-m2381-payload-cleanup.sh" "$AK_DIR/payload/00-m2381-payload-cleanup.sh"
-install -m 0755 "$REPO_ROOT/runtime/00-m2381-loglevel.sh" "$AK_DIR/payload/00-m2381-loglevel.sh"
+install -m 0755 "$REPO_ROOT/runtime/m2381-618-loader.sh" "$AK_DIR/payload/m2381-618-loader.sh"
+install -m 0755 "$REPO_ROOT/runtime/m2381-payload-cleanup.sh" "$AK_DIR/payload/m2381-payload-cleanup.sh"
+install -m 0755 "$REPO_ROOT/runtime/m2381-loglevel.sh" "$AK_DIR/payload/m2381-loglevel.sh"
 install -m 0644 "$REPO_ROOT/ak3/init.m2381-gki.rc" "$AK_DIR/payload/init.m2381-gki.rc"
 
 sed -e "s/@RELEASE@/$KERNEL_RELEASE/g" -e "s/@PAYLOAD_ID@/$PAYLOAD_ID/g" \
