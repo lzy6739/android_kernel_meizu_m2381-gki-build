@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import gzip
 import hashlib
 import io
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -105,8 +107,34 @@ def parse_ikconfig(kernel_bytes: bytes) -> dict[str, str]:
 
 
 def decompress_lz4(raw: bytes) -> bytes:
-    res = subprocess.run(["lz4", "-d", "-c"], input=raw, capture_output=True, check=True)
-    return res.stdout
+    if shutil.which("lz4"):
+        res = subprocess.run(["lz4", "-d", "-c"], input=raw, capture_output=True, check=True)
+        return res.stdout
+    if raw[:4] != b"\x02\x21\x4c\x18":
+        raise AssertionError(f"unexpected lz4 legacy magic: {raw[:4].hex()}")
+    lib = ctypes.CDLL("liblz4.so.1")
+    lib.LZ4_decompress_safe.argtypes = [
+        ctypes.c_char_p,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_int,
+    ]
+    lib.LZ4_decompress_safe.restype = ctypes.c_int
+    pos = 4
+    out = bytearray()
+    dst = ctypes.create_string_buffer(8 * 1024 * 1024)
+    while pos + 4 <= len(raw):
+        block_size, = struct.unpack_from("<I", raw, pos)
+        pos += 4
+        if block_size == 0x184C2102:
+            continue
+        chunk = raw[pos:pos + block_size]
+        pos += block_size
+        dec = lib.LZ4_decompress_safe(chunk, dst, len(chunk), len(dst))
+        if dec < 0:
+            raise AssertionError(f"LZ4_decompress_safe failed with code {dec}")
+        out.extend(dst.raw[:dec])
+    return bytes(out)
 
 
 def read_cpio_entries(cpio: bytes) -> dict[str, bytes]:
