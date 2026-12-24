@@ -1,0 +1,23 @@
+; Generic M2381 Linux 6.18 + Android 16/17 netlink_xperm compatibility for stock Android 13 vendor domains.
+; Coexists cleanly with Linux 5.15 (ignored when kernel lacks POLICYDB_CAP_NETLINK_XPERM).
+
+; Domains with stock netlink_route_socket nlmsg_write:
+(allowx vendor_netmgrd self (nlmsg netlink_route_socket ((range 0x10 0x7a))))
+(allowx vendor_shsusrd self (nlmsg netlink_route_socket ((range 0x10 0x7a))))
+(allowx vendor_fstman self (nlmsg netlink_route_socket ((range 0x10 0x7a))))
+(allowx hal_can_socketcan self (nlmsg netlink_route_socket ((range 0x10 0x7a))))
+
+; Domains with stock netlink_xfrm_socket nlmsg_read/nlmsg_write:
+(allowx vendor_netmgrd self (nlmsg netlink_xfrm_socket ((range 0x10 0x2f))))
+
+; Domains with stock netlink_route_socket nlmsg_readpriv / RTM_GETLINK (0x12) & RTM_GETNEIGH (0x1e):
+(allowx hal_tetheroffload self (nlmsg netlink_route_socket (0x12 0x1e)))
+(allowx vendor_qms self (nlmsg netlink_route_socket (0x12 0x1e)))
+(allowx vendor_usbudev_qti self (nlmsg netlink_route_socket (0x12 0x1e)))
+(allowx vendor_dlsc self (nlmsg netlink_route_socket (0x12 0x1e)))
+(allowx vendor_cnd self (nlmsg netlink_route_socket (0x12 0x1e)))
+(allowx vendor_ipacm self (nlmsg netlink_route_socket (0x12 0x1e)))
+(allowx vendor_ims_service self (nlmsg netlink_route_socket (0x12 0x1e)))
+(allowx vendor_hal_imsrtp self (nlmsg netlink_route_socket (0x12 0x1e)))
+(allowx rild self (nlmsg netlink_route_socket (0x12 0x1e)))
+(allowx vendor_dpmd_vndr self (nlmsg netlink_route_socket (0x12 0x1e)))
