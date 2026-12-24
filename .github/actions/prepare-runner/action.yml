@@ -9,6 +9,10 @@ inputs:
     description: Extra arguments for prepare-ak3-host.sh (e.g. "cmake")
     required: false
     default: ""
+  need-ak3-tools:
+    description: "Whether to checkout AnyKernel3 and download userspace tools (fastmod/ksud/ksuinit)"
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -35,6 +39,7 @@ runs:
         fetch-depth: 1
 
     - name: Checkout upstream AnyKernel3
+      if: inputs.need-ak3-tools == 'true'
       uses: actions/checkout@v4
       with:
         repository: osm0sis/AnyKernel3
@@ -43,12 +48,14 @@ runs:
         fetch-depth: 1
 
     - name: Download shared userspace tools
+      if: inputs.need-ak3-tools == 'true'
       uses: actions/download-artifact@v4
       with:
         name: m2381-userspace-tools
         path: tools-bin
 
     - name: Mark shared userspace tools executable
+      if: inputs.need-ak3-tools == 'true'
       shell: bash
       run: chmod +x tools-bin/*
 

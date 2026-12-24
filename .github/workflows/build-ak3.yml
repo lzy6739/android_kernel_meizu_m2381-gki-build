@@ -11,7 +11,7 @@ on:
       kernel_ref:
         description: "ACK 6.18-lts branch/tag/commit"
         required: false
-        default: "cos17-r12"
+        default: "generic-6.18"
       modules_ref:
         description: "Out-of-tree modules branch/tag/commit"
         required: false
@@ -40,6 +40,19 @@ on:
         required: false
         type: boolean
         default: false
+      lts_enable_ksu:
+        description: "Enable built-in KernelSU (BakaSU) in ACK 6.18-lts build"
+        required: false
+        type: boolean
+        default: false
+      package_format:
+        description: "Output package format for LTS builds"
+        required: false
+        type: choice
+        options:
+          - partitions
+          - ak3
+        default: partitions
 
 env:
   NDK_VER: android-ndk-r30
@@ -70,7 +83,9 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           TARGET: ${{ inputs.target || 'lts' }}
           LTS_NO_AUTOFDO: ${{ inputs.lts_no_autofdo || false }}
-          KERNEL_REF: ${{ inputs.kernel_ref || 'cos17-r12' }}
+          LTS_ENABLE_KSU: ${{ inputs.lts_enable_ksu || false }}
+          PACKAGE_FORMAT: ${{ inputs.package_format || 'partitions' }}
+          KERNEL_REF: ${{ inputs.kernel_ref || 'generic-6.18' }}
           MODULES_REF: ${{ inputs.modules_ref || '1ddd3ef880f9e75db81e45d4ee7a270917b2a001' }}
           GKI_BUILD_ID: ${{ inputs.gki_build_id || '17263527' }}
           BAKASU_REF: ${{ inputs.bakasu_ref || '(default)' }}
@@ -83,6 +98,8 @@ jobs:
           | \`event\` | \`${EVENT_NAME}\` |
           | \`target\` | \`${TARGET}\` |
           | \`lts_no_autofdo\` | \`${LTS_NO_AUTOFDO}\` |
+          | \`lts_enable_ksu\` | \`${LTS_ENABLE_KSU}\` |
+          | \`package_format\` | \`${PACKAGE_FORMAT}\` |
           | \`kernel_ref\` | \`${KERNEL_REF}\` |
           | \`modules_ref\` | \`${MODULES_REF}\` |
           | \`gki_build_id\` | \`${GKI_BUILD_ID}\` |
@@ -92,7 +109,7 @@ jobs:
       - name: Resolve current HEAD SHAs
         id: shas
         env:
-          K_REF: ${{ inputs.kernel_ref || 'cos17-r12' }}
+          K_REF: ${{ inputs.kernel_ref || 'generic-6.18' }}
           M_REF: ${{ inputs.modules_ref || '1ddd3ef880f9e75db81e45d4ee7a270917b2a001' }}
         run: |
           resolve_ref() {
@@ -155,7 +172,7 @@ jobs:
 
   tools:
     needs: check-changes
-    if: needs.check-changes.outputs.should_build == 'true'
+    if: needs.check-changes.outputs.should_build == 'true' && (github.event_name != 'workflow_dispatch' || inputs.target == 'gki' || inputs.target == 'both' || inputs.target == 'all' || (inputs.package_format || 'partitions') == 'ak3')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
@@ -247,7 +264,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    if: github.event_name != 'workflow_dispatch' || inputs.target != 'gki'
+    if: always() && needs.check-changes.result == 'success' && needs.check-changes.outputs.should_build == 'true' && (needs.tools.result == 'success' || (needs.tools.result == 'skipped' && (inputs.package_format || 'partitions') == 'partitions')) && (github.event_name != 'workflow_dispatch' || inputs.target != 'gki')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -264,6 +281,8 @@ jobs:
       THINLTO_IMPORT_LIMIT: "40"
       LTS_VARIANT: ${{ matrix.variant }}
       LTS_NO_AUTOFDO: ${{ github.event_name == 'workflow_dispatch' && matrix.variant == 'lts' && inputs.lts_no_autofdo || 'false' }}
+      LTS_ENABLE_KSU: ${{ github.event_name == 'workflow_dispatch' && inputs.lts_enable_ksu || 'false' }}
+      PACKAGE_FORMAT: ${{ github.event_name == 'workflow_dispatch' && inputs.package_format || 'partitions' }}
     steps:
       - name: Checkout gki-build
         uses: actions/checkout@v4
@@ -275,6 +294,7 @@ jobs:
         with:
           modules-ref: ${{ needs.check-changes.outputs.modules_ref }}
           host-args: cmake
+          need-ak3-tools: ${{ (github.event_name == 'workflow_dispatch' && inputs.package_format || 'partitions') == 'ak3' && 'true' || 'false' }}
 
       - name: Checkout ACK 6.18-lts kernel
         uses: actions/checkout@v4
@@ -370,7 +390,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}
+          key: ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-ksu${{ env.LTS_ENABLE_KSU }}
           restore-keys: |
             ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-${{ needs.check-changes.outputs.kernel_ref }}-${{ needs.check-changes.outputs.modules_ref }}-
             ccache-${{ matrix.variant }}-v4-${{ runner.os }}-${{ runner.arch }}-${{ env.CLANG_TAG }}-${{ env.CCACHE_COMPILERCHECK }}-
@@ -450,7 +470,7 @@ jobs:
             out-kernel/net/wireless/cfg80211.ko \
             out-kernel/m2381-external/qcom/opensource/wlan/qcacld-3.0/kiwi_v2.ko
 
-      - name: Package LTS AnyKernel3 zip
+      - name: Package LTS output (${{ env.PACKAGE_FORMAT }})
         id: pack
         working-directory: ${{ env.BUILD_ROOT }}
         run: |
@@ -461,36 +481,58 @@ jobs:
             SUFFIX="-noafdo"
             PACK_ARGS+=(--enable-ete)
           fi
-          OUT_ZIP="$PWD/out/meizu20-ak3-${LTS_VARIANT:-lts}-${REL}${SUFFIX}-full.zip"
-          ./gki-build/scripts/pack-ak3.sh \
-            --mode lts \
-            --kernel-image out-kernel/arch/arm64/boot/Image \
-            --kernel-release "$REL" \
-            --intree-stage stage-intree \
-            --outtree-stage stage-outtree \
-            --fastmod tools-bin/fastmod \
-            --ksud tools-bin/ksud \
-            --ak3-template AnyKernel3 \
-            --work-dir "$PWD/out-ak3-pack" \
-            --out-zip "$OUT_ZIP" \
-            "${PACK_ARGS[@]}"
-          if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
-            zip -j -9 "$OUT_ZIP" out-kernel/vmlinux
+          if [ "${PACKAGE_FORMAT:-partitions}" = "partitions" ]; then
+            KSU_TAG="noksu"
+            if [ "${LTS_ENABLE_KSU:-false}" = "true" ]; then
+              KSU_TAG="ksu"
+            fi
+            OUT_ZIP="$PWD/out/meizu20-partitions-${LTS_VARIANT:-lts}-${REL}-${KSU_TAG}${SUFFIX}.zip"
+            ./gki-build/scripts/pack-partitions.sh \
+              --kernel-image out-kernel/arch/arm64/boot/Image \
+              --kernel-release "$REL" \
+              --intree-stage stage-intree \
+              --outtree-stage stage-outtree \
+              --work-dir "$PWD/out-ak3-pack" \
+              --out-zip "$OUT_ZIP" \
+              --ksu-label "$KSU_TAG" \
+              "${PACK_ARGS[@]}"
+          else
+            OUT_ZIP="$PWD/out/meizu20-ak3-${LTS_VARIANT:-lts}-${REL}${SUFFIX}-full.zip"
+            ./gki-build/scripts/pack-ak3.sh \
+              --mode lts \
+              --kernel-image out-kernel/arch/arm64/boot/Image \
+              --kernel-release "$REL" \
+              --intree-stage stage-intree \
+              --outtree-stage stage-outtree \
+              --fastmod tools-bin/fastmod \
+              --ksud tools-bin/ksud \
+              --ak3-template AnyKernel3 \
+              --work-dir "$PWD/out-ak3-pack" \
+              --out-zip "$OUT_ZIP" \
+              "${PACK_ARGS[@]}"
+            if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
+              zip -j -9 "$OUT_ZIP" out-kernel/vmlinux
+            fi
           fi
           echo "release=$REL" >> "$GITHUB_OUTPUT"
           echo "zip=$OUT_ZIP" >> "$GITHUB_OUTPUT"
 
-      - name: Verify packaged LTS AK3 ZIP & modules
+      - name: Verify packaged LTS output & modules
         working-directory: ${{ env.BUILD_ROOT }}
         run: |
           bash gki-build/scripts/check-ak3-modules.sh out-ak3-pack/vb/rd out-ak3-pack/payload-stage \
             "${{ steps.pack.outputs.release }}" out-kernel/Module.symvers out-kernel
-          ZIP_CHECK_ARGS=()
-          if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
-            ZIP_CHECK_ARGS+=(--allow-ete-extra)
+          if [ "${PACKAGE_FORMAT:-partitions}" = "partitions" ]; then
+            python3 -B gki-build/scripts/verify_partitions.py "${{ steps.pack.outputs.zip }}" \
+              --expect-ksu "${LTS_ENABLE_KSU:-false}"
+          else
+            ZIP_CHECK_ARGS=()
+            if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
+              ZIP_CHECK_ARGS+=(--allow-ete-extra)
+            fi
+            python3 gki-build/scripts/check-ak3-zip.py "${{ steps.pack.outputs.zip }}" out-kernel/arch/arm64/boot/Image \
+              lts "${{ steps.pack.outputs.release }}" "${ZIP_CHECK_ARGS[@]}"
           fi
-          python3 gki-build/scripts/check-ak3-zip.py "${{ steps.pack.outputs.zip }}" out-kernel/arch/arm64/boot/Image \
-            lts "${{ steps.pack.outputs.release }}" "${ZIP_CHECK_ARGS[@]}"
 
       - name: Upload LTS AK3 package artifact
         id: upload-ak3
