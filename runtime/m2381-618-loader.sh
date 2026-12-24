@@ -17,7 +17,107 @@ diag() {
     printf "%s\n" "$1" >> "$diag_log" 2>/dev/null || true
 }
 
-if [ "${1:-}" != --cleanup ]; then
+relabel_dir_nosym() {
+    ctx="$1"
+    dir="$2"
+    [ -d "$dir" ] || return 0
+    chcon "$ctx" "$dir" 2>/dev/null || true
+    find "$dir" -maxdepth 3 ! -type l -exec chcon "$ctx" {} + 2>/dev/null || true
+}
+
+guard_pmic_glink_parents() {
+    glink=/sys/devices/platform/soc/soc:qcom,pmic_glink
+    chg="$glink/pmic_glink.m2391-charger.0"
+    ucsi="$glink/pmic_glink.ucsi.0"
+    # Mandatory parent-dir guard: keep auxiliary bus/container dirs as sysfs:s0.
+    for p in "$glink" "$chg" "$chg/power_supply" "$ucsi" "$ucsi/power_supply"; do
+        [ -d "$p" ] && chcon u:object_r:sysfs:s0 "$p" 2>/dev/null || true
+    done
+}
+
+fix_pmic_glink_charger() {
+    glink=/sys/devices/platform/soc/soc:qcom,pmic_glink
+    chg="$glink/pmic_glink.m2391-charger.0"
+    waited=0
+    while [ "$waited" -lt 20 ]; do
+        if [ -e "$chg/power_supply/battery/capacity" ]; then
+            break
+        fi
+        sleep 0.1
+        waited=$((waited + 1))
+    done
+
+    relabel_dir_nosym u:object_r:vendor_sysfs_battery_supply:s0 "$chg/power_supply/battery"
+    relabel_dir_nosym u:object_r:vendor_sysfs_usb_supply:s0 "$chg/power_supply/usb"
+    relabel_dir_nosym u:object_r:vendor_sysfs_usb_supply:s0 "$chg/power_supply/wireless"
+    for w in "$chg"/wakeup* "$chg/power_supply"/*/wakeup*; do
+        [ -d "$w" ] && relabel_dir_nosym u:object_r:sysfs_wakeup:s0 "$w"
+    done
+    guard_pmic_glink_parents
+
+    bat_ctx=$(ls -ldZ "$chg/power_supply/battery" 2>/dev/null | awk '{print $5}')
+    par_ctx=$(ls -ldZ "$chg/power_supply" 2>/dev/null | awk '{print $5}')
+    diag "pmic_glink_charger: waited=${waited} battery=${bat_ctx:-missing} parent=${par_ctx:-missing}"
+}
+
+fix_pmic_glink_ucsi() {
+    glink=/sys/devices/platform/soc/soc:qcom,pmic_glink
+    chg="$glink/pmic_glink.m2391-charger.0"
+    ucsi="$glink/pmic_glink.ucsi.0"
+    step=0.1
+    max_tries=150
+    if sleep 0.05 2>/dev/null; then
+        step=0.05
+        max_tries=300
+    fi
+    waited=0
+    while [ "$waited" -lt "$max_tries" ]; do
+        has_psy=0
+        for d in "$ucsi/power_supply"/ucsi-source-psy-*; do
+            [ -d "$d" ] && has_psy=1
+        done
+        if [ -e "$ucsi/typec/port0/data_role" ] && [ "$has_psy" -eq 1 ]; then
+            break
+        fi
+        sleep "$step"
+        waited=$((waited + 1))
+    done
+
+    # Re-apply charger guard in case any node appeared late.
+    relabel_dir_nosym u:object_r:vendor_sysfs_battery_supply:s0 "$chg/power_supply/battery"
+    relabel_dir_nosym u:object_r:vendor_sysfs_usb_supply:s0 "$chg/power_supply/usb"
+    relabel_dir_nosym u:object_r:vendor_sysfs_usb_supply:s0 "$chg/power_supply/wireless"
+    for w in "$chg"/wakeup* "$chg/power_supply"/*/wakeup*; do
+        [ -d "$w" ] && relabel_dir_nosym u:object_r:sysfs_wakeup:s0 "$w"
+    done
+
+    psy_ctx=""
+    for d in "$ucsi/power_supply"/ucsi-source-psy-*; do
+        if [ -d "$d" ]; then
+            relabel_dir_nosym u:object_r:vendor_sysfs_usb_supply:s0 "$d"
+            psy_ctx=$(ls -ldZ "$d" 2>/dev/null | awk '{print $5}')
+        fi
+    done
+    relabel_dir_nosym u:object_r:vendor_sysfs_usb_c:s0 "$ucsi/typec"
+    [ -e "$ucsi/typec/port0/data_role" ] && chcon u:object_r:data_role_sysfs:s0 "$ucsi/typec/port0/data_role" 2>/dev/null || true
+    [ -e "$ucsi/mz_ucsi/swap_dfp_allow" ] && chcon u:object_r:swap_dfp_allow_sysfs:s0 "$ucsi/mz_ucsi/swap_dfp_allow" 2>/dev/null || true
+    for w in "$ucsi"/wakeup* "$ucsi/power_supply"/*/wakeup*; do
+        [ -d "$w" ] && relabel_dir_nosym u:object_r:sysfs_wakeup:s0 "$w"
+    done
+    guard_pmic_glink_parents
+
+    typec_ctx=$(ls -ldZ "$ucsi/typec" 2>/dev/null | awk '{print $5}')
+    role_ctx=$(ls -ldZ "$ucsi/typec/port0/data_role" 2>/dev/null | awk '{print $5}')
+    par_ctx=$(ls -ldZ "$ucsi/power_supply" 2>/dev/null | awk '{print $5}')
+    diag "pmic_glink_ucsi: waited=${waited}x${step}s typec=${typec_ctx:-missing} data_role=${role_ctx:-missing} psy=${psy_ctx:-missing} parent=${par_ctx:-missing}"
+}
+
+if [ "${1:-}" = --fix-pmic-glink ]; then
+    fix_pmic_glink_ucsi
+    exit 0
+fi
+
+if [ "${1:-}" != --cleanup ] && [ "${1:-}" != --fix-pmic-glink ]; then
     {
         printf "=== m2381-loader %s ===\n" "$(date 2>/dev/null || echo unknown)"
         printf "boot_id=%s\n" "$boot_id"
@@ -88,4 +188,7 @@ fi
 sha256sum -c SHA256SUMS >/dev/null || reject_payload "payload file verification failed"
 diag "dispatch: $payload/loader.sh"
 printf "m2381-loader: launching %s/loader.sh (%s)\n" "$payload" "$mode"
-exec /system/bin/sh "$payload/loader.sh"
+/system/bin/sh "$payload/loader.sh"
+rc=$?
+fix_pmic_glink_charger
+exit "$rc"

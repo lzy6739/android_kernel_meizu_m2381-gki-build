@@ -14,6 +14,7 @@ on early-fs
 on load-bpf-programs
     exec_start m2381.runtime_loader
     exec_start port.vibfix
+    start m2381.pmic_selinux
 
 on property:sys.boot_completed=1
     start m2381.payload_cleanup
@@ -31,6 +32,15 @@ service vendor.modprobe /vendor/bin/sh -c "if ! test -d /sys/module/qcom_scm; th
     reboot_on_failure reboot,bootloader
 
 service m2381.runtime_loader /system/bin/sh /data/adb/m2381-618-loader.sh
+    class main
+    user root
+    group root
+    disabled
+    oneshot
+    stdio_to_kmsg
+    seclabel u:r:ksu:s0
+
+service m2381.pmic_selinux /system/bin/sh /data/adb/m2381-618-loader.sh --fix-pmic-glink
     class main
     user root
     group root

@@ -308,11 +308,11 @@ install -m 0755 "$AK3_TEMPLATE/tools/ak3-core.sh" "$AK_DIR/tools/ak3-core.sh"
 install -m 0644 "$REPO_ROOT/prebuilt/dtbo.img" "$AK_DIR/images/dtbo.img"
 
 if [ "$MODE" = "gki" ]; then
-  bash "$SCRIPT_DIR/pack-init-boot.sh" "$REPO_ROOT/prebuilt/init_boot-stock.img" \
+  bash "$SCRIPT_DIR/pack-init-boot.sh" "$REPO_ROOT/prebuilt/init_boot-cos17-stock.img" \
     "$KSU_INIT" "$KSU_KO" "$AK_DIR/images/init_boot.img"
   KERNEL_NAME="Google GKI + BakaSU LKM"
 else
-  install -m 0644 "$REPO_ROOT/prebuilt/init_boot-stock.img" "$AK_DIR/images/init_boot.img"
+  install -m 0644 "$REPO_ROOT/prebuilt/init_boot-cos17-stock.img" "$AK_DIR/images/init_boot.img"
   KERNEL_NAME="ACK LTS + built-in BakaSU"
 fi
 
