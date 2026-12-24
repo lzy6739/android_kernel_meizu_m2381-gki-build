@@ -1,0 +1,12 @@
+; Generic M2381 Linux 6.18 runtime hardware compatibility rules (zero KSU, zero extra services).
+; 1. Allow hal_bluetooth_default to traverse /dev/ttyHS0 -> /dev/ttyMZH0 symlink.
+(allow hal_bluetooth_default hci_attach_dev_33_0 (lnk_file (read getattr)))
+
+; 2. Narrow sysfs type for PCIe ASPM policy so vendor_init can set powersupersave without broad sysfs write.
+(type vendor_k618_pcie_aspm_sysfs)
+(roletype object_r vendor_k618_pcie_aspm_sysfs)
+(typeattributeset fs_type (vendor_k618_pcie_aspm_sysfs))
+(typeattributeset sysfs_type (vendor_k618_pcie_aspm_sysfs))
+(genfscon sysfs "/module/pcie_aspm/parameters/policy" (u object_r vendor_k618_pcie_aspm_sysfs ((s0) (s0))))
+(allow vendor_init_33_0 vendor_k618_pcie_aspm_sysfs (file (write open getattr)))
+(allow vendor_init_33_0 proc_33_0 (file (open getattr)))

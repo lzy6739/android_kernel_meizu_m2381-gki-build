@@ -12,6 +12,7 @@
 
 ; Domains with stock netlink_route_socket nlmsg_readpriv / RTM_GETLINK (0x12) & RTM_GETNEIGH (0x1e):
 (allowx hal_tetheroffload self (nlmsg netlink_route_socket (0x12 0x1e)))
+(allowx hal_tetheroffload_default self (nlmsg netlink_route_socket (0x12 0x16 0x1a 0x1e 0x22 0x26)))
 (allowx vendor_qms self (nlmsg netlink_route_socket (0x12 0x1e)))
 (allowx vendor_usbudev_qti self (nlmsg netlink_route_socket (0x12 0x1e)))
 (allowx vendor_dlsc self (nlmsg netlink_route_socket (0x12 0x1e)))
