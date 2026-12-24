@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Build a matching BakaSU LKM (kernelsu.ko) and init_boot-lkm.img sidecar for a
+# pure no-KSU ACK 6.18-lts kernel build without modifying ack-618-lts/.
+
+for req in \
+  out-kernel/.config \
+  out-kernel/System.map \
+  out-kernel/include/config/kernel.release \
+  tools-bin/ksuinit \
+  tools-bin/ksud \
+  gki-build/prebuilt/init_boot-cos17-stock.img \
+  ack-618-lts/BakaSU/kernel/Kbuild; do
+  if [ ! -s "$req" ]; then
+    echo "ERROR: required input missing or empty: $req" >&2
+    exit 1
+  fi
+done
+
+if grep -qE '^CONFIG_KSU=[ym]$' out-kernel/.config; then
+  echo "ERROR: out-kernel/.config has CONFIG_KSU enabled; refusing to mix built-in KSU with LKM" >&2
+  exit 1
+fi
+
+REL="$(cat out-kernel/include/config/kernel.release)"
+echo "==> Building BakaSU LKM for LTS kernel release: $REL"
+
+rm -rf "$PWD/bakasu-lkm"
+cp -a "$PWD/ack-618-lts/BakaSU" "$PWD/bakasu-lkm"
+
+KSU_INIT="$PWD/bakasu-lkm/kernel/core/init.c"
+GKI_NS='MODULE_IMPORT_NS("ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");'
+if ! grep -qF "$GKI_NS" "$KSU_INIT"; then
+  sed -i '/MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");/a\'"$GKI_NS" "$KSU_INIT"
+fi
+grep -qF "$GKI_NS" "$KSU_INIT"
+
+export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-
+make -C ack-618-lts O="$PWD/out-kernel" \
+  KERNELRELEASE="$REL" \
+  M="$PWD/bakasu-lkm/kernel" \
+  CONFIG_KSU=m \
+  CONFIG_KSU_TRACEPOINT_HOOK=y \
+  CONFIG_KSU_MULTI_MANAGER_SUPPORT=y \
+  CONFIG_KSU_DEBUG=n \
+  CONFIG_KSU_TOOLKIT_SUPPORT=n \
+  KBUILD_MODPOST_WARN=1 \
+  -j"${BUILD_JOBS:-$(nproc)}" modules
+
+KSU_KO="$PWD/bakasu-lkm/kernel/kernelsu.ko"
+if [ ! -s "$KSU_KO" ]; then
+  echo "ERROR: kernelsu.ko was not built" >&2
+  exit 1
+fi
+
+llvm-strip --strip-debug "$KSU_KO"
+
+MODINFO="$(llvm-readelf -p .modinfo "$KSU_KO")"
+if ! printf '%s\n' "$MODINFO" | grep -qF "vermagic=${REL} "; then
+  echo "ERROR: kernelsu.ko vermagic does not match ${REL}" >&2
+  printf '%s\n' "$MODINFO" | grep 'vermagic=' >&2 || true
+  exit 1
+fi
+if ! printf '%s\n' "$MODINFO" | grep -qF 'import_ns=ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver'; then
+  echo "ERROR: kernelsu.ko missing ANDROID_GKI VFS namespace import" >&2
+  printf '%s\n' "$MODINFO" | grep 'import_ns=' >&2 || true
+  exit 1
+fi
+
+# ksuinit resolves LKM relocations from /proc/kallsyms, including unexported symbols.
+export LC_ALL=C
+llvm-nm --undefined-only --just-symbol-name "$KSU_KO" | sort -u > ksu-lts-imports.txt
+awk 'NF >= 3 {print $3}' out-kernel/System.map | sort -u > lts-symbols.txt
+comm -23 ksu-lts-imports.txt lts-symbols.txt > unresolved-ksu-lts.txt
+if [ -s unresolved-ksu-lts.txt ]; then
+  cat unresolved-ksu-lts.txt
+  echo "::error::BakaSU LKM imports missing from LTS System.map"
+  exit 1
+fi
+
+rm -rf out-lkm
+mkdir -p out-lkm out
+bash gki-build/scripts/pack-init-boot.sh \
+  gki-build/prebuilt/init_boot-cos17-stock.img \
+  tools-bin/ksuinit \
+  "$KSU_KO" \
+  out-lkm/init_boot-lkm.img
+
+cp -f "$KSU_KO" out-lkm/kernelsu.ko
+install -m 0755 tools-bin/ksud out-lkm/ksud
+install -m 0755 tools-bin/ksuinit out-lkm/ksuinit
+printf '%s\n' "$REL" > out-lkm/kernel.release
+
+(
+  cd out-lkm
+  sha256sum init_boot-lkm.img kernelsu.ko ksud ksuinit kernel.release > SHA256SUMS
+)
+
+OUT_ZIP="$PWD/out/meizu20-bakasu-lkm-lts-${REL}.zip"
+rm -f "$OUT_ZIP"
+(
+  cd out-lkm
+  zip -r9 -q "$OUT_ZIP" .
+)
+
+ls -lh "$OUT_ZIP" out-lkm/init_boot-lkm.img out-lkm/kernelsu.ko
+sha256sum "$OUT_ZIP"
+
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  {
+    echo "zip=$OUT_ZIP"
+    echo "release=$REL"
+  } >> "$GITHUB_OUTPUT"
+fi
