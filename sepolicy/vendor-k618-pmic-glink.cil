@@ -1,0 +1,15 @@
+; Generic M2381 Linux 6.18 pmic_glink auxiliary bus sysfs genfscon labels.
+; Coexists with stock Linux 5.15 OF platform path rules in vendor_sepolicy.cil.
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.m2391-charger.0/wakeup" (u object_r sysfs_wakeup ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.m2391-charger.0/power_supply/battery" (u object_r vendor_sysfs_battery_supply ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.m2391-charger.0/power_supply/battery/wakeup" (u object_r sysfs_wakeup ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.m2391-charger.0/power_supply/usb" (u object_r vendor_sysfs_usb_supply ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.m2391-charger.0/power_supply/usb/wakeup" (u object_r sysfs_wakeup ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.m2391-charger.0/power_supply/wireless" (u object_r vendor_sysfs_usb_supply ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.m2391-charger.0/power_supply/wireless/wakeup" (u object_r sysfs_wakeup ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.ucsi.0/wakeup" (u object_r sysfs_wakeup ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.ucsi.0/power_supply/ucsi-source-psy-pmic_glink.ucsi.01" (u object_r vendor_sysfs_usb_supply ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.ucsi.0/power_supply/ucsi-source-psy-pmic_glink.ucsi.01/wakeup" (u object_r sysfs_wakeup ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.ucsi.0/typec" (u object_r vendor_sysfs_usb_c ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.ucsi.0/typec/port0/data_role" (u object_r data_role_sysfs ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/soc:qcom,pmic_glink/pmic_glink.ucsi.0/mz_ucsi/swap_dfp_allow" (u object_r swap_dfp_allow_sysfs ((s0) (s0))))
