@@ -12,7 +12,7 @@
 
 | 仓库 | 定位 | 保留稳态基线（不动） | 开发分支 |
 |---|---|---|---|
-| `ack-618-lts` | 魅族 20 通用 6.18 内核源码 | `cos17-r12` @ `fc9d26384`（Tag `cos17-r12-6.18.70-v1`） | `generic-6.18`（Part C 启用，承载 `CONFIG_KSU=n` 纯净配置） |
+| `ack-618-lts` | 魅族 20 通用 6.18 内核源码 | `cos17-r12` @ `fc9d26384`（Tag `cos17-r12-6.18.70-v1`） | `generic-6.18` @ `5b8682c5aaea`（默认 `CONFIG_KSU=n`） |
 | `gki-build` | 通用 6.18 打包、SELinux 补丁、离线门禁与文档真源 | `cos17-r12` @ `976d14e01`（Tag `cos17-r12-6.18.70-v1`） | `generic-6.18`（当前） |
 | `integration-r12` | ColorOS 17 R12 ROM 适配与构建（私有） | `main` @ `ee9e269`（Tag `r12-v21`） | `k618-integration`（当前，收官后合回 `main`） |
 
@@ -23,7 +23,13 @@
   - 原厂 5.15 `vendor_dlkm_a.img`（`30,117,888` B，SHA-256 `f9751222...`）已冷备至 `kernel-618/live-backup-v21/`，`SHA256SUMS` 6/6 校验通过；
   - 新增 `sepolicy/vendor-k618-pmic-glink.cil`（13 条双内核共存 `genfscon` 规则），经真机 `/system/bin/secilc` 合并试编通过（`SECILC_RC=0`），合入 `vendor_a.img`（SHA-256 `861464f0...`）；
   - 停用两处运行时 `pmic_glink` `chcon` 后冷重启实证：15/15 节点标签由内核创建瞬间自动贴好（5 个父目录保持 `u:object_r:sysfs:s0`），`dmesg` 与 `logcat` 中 `hal_health_default` = `0` AVC、`romport_charger` = `0` AVC，`dumpsys battery` 开机正常，`fastmod` `197/197` OK，`0 CFI`/`0 UBSAN`/`0 BUG:`。
-- **Part B0（本次）**：完成 `gki-build` (`generic-6.18`) 与 `integration-r12` (`k618-integration`) 分支隔离，将 `sepolicy/vendor-k618-pmic-glink.cil` 与 `scripts/verify_ak3.py` 归位为仓库内唯一真源并整理本文档。
+- **Part B0/B1/B2（已完成并冷重启验收）**：完成 `gki-build` (`generic-6.18`) 与 `integration-r12` (`k618-integration`) 分支隔离；`pack-vendor-dlkm.py` 打包 197 `.ko`（省略空 `modules.blocklist`）入 `vendor_dlkm_a.img`（`82a68d98...`），原厂 `vendor.modprobe` `0.949s` 加载 `197/197`；移除 `vendor_boot` 中 `androidboot.init_rc=` 恢复原生 6.18 `fastbootd`；合入 `vendor-k618-{netlink-xperm,runtime}.cil` 修复双卡 5G IMS/短信与蓝牙 `/dev/ttyHS0 -> /dev/ttyMZH0`、`pcie_aspm` `[powersupersave]`、`panic_on_walt_bug=1162141240`；清空 `/data/adb/m2381_*` 与 `/metadata/m2381-gki61832`。
+- **Part C（已完成并真机冷重启验收，2026-12-24）**：
+  - `ack-618-lts` `generic-6.18` @ `5b8682c5aaea`（显式 `# CONFIG_KSU is not set`，保留 20/20 B 档加固、`nlmsg_readpriv`/`nlmsg_getneigh` 与 `# CONFIG_VIRTUALIZATION is not set`）。
+  - `gki-build` `generic-6.18` @ `9f2da6f`：新增 `lts_enable_ksu`（默认 `false`）与 `package_format: partitions`（跳过 NDK/AK3 工具），新增 `scripts/{pack-partitions.sh,verify_partitions.py,wrap-boot-avb.py}`（`verify_partitions.py` 支持 `lz4` CLI 或 `liblz4.so.1` 回退）。
+  - GitHub Actions Run `51547876415` 产出 `meizu20-partitions-lts-6.18.70-4k-g5b8682c5aaea-noksu.zip`（SHA-256 `f85d0b393bc05eb0b9fba3b10985b85647dd2590171fe2efb42c1766eb62c72d`），离线 5 道门禁全部通过（95 + 197 `.ko` 0 重叠、`vermagic` 100% 匹配）。
+  - 本地封装：`kernel-618/out/part-images-618-noksu/` 下 `boot_a-6.18-noksu-avb.img`（`100,663,296` B，保留原厂 `AVB0@46891008`/`AVBf@100663232`，SHA-256 `0572147f...`）、`images/vendor_boot.img`（`e55315d3...`，原生无 `androidboot.init_rc=`）、`vendor_dlkm_a.img`（`18,989,056` B，197 `.ko`，UUID `811cca74-963d-52a8-98b1-e83f148eb56e`，SHA-256 `84952b8d...`）。
+  - 实机 `381QYGE5223UQ`（`_a`）验收：刷入 `boot_a` + `vendor_boot_a` 后直进新内核原生 `fastbootd`（`is-userspace: yes`，26.5s），刷入 `vendor_dlkm_a` 后冷重启 **41s** 进系统；`uname -a` 为 `6.18.70-4k-g5b8682c5aaea`、`Enforcing`、`/proc/config.gz` 确认 `# CONFIG_KSU is not set` 且 6 项 B 档关键配置 `=y`、`# CONFIG_VIRTUALIZATION is not set`、`which su` = `NO_SU`、`/proc/modules` = `292`（95+197，`ksu_in_modules=0`）、`/dev/ttyHS0 -> /dev/ttyMZH0`（`0660 bluetooth:net_bt hci_attach_dev:s0`）、`CFI/UBSAN/BUG: = 0`、6 个重点域 `avc = 0`；电量 `95%` 充电正常、蓝牙 `State: ON` 且 `STATE_CONNECTED`、Wi-Fi 已连 `OpenWrt`（5765MHz）、双卡（电信+移动）`NR_SA IN_SERVICE [VOICE,SMS,VIDEO]/[DATA,MMS]` 且 `rmnet_data0`–`3` UP、NFC `mState=on`（`nqnfc_2_0_hal_service` / `time_daemon` 均为 `running`）、5 摄可用、马达反馈正常。
 
 ## 4. 已实证关键技术发现
 
@@ -44,9 +50,8 @@
 - **Part B2（极简 6.18 收尾项 + 彻底清除 `/data/adb/m2381_*` 与 `/metadata/m2381-gki61832`）**
   - 仅按 B1 实测结果保留必须的 6.18 特有项（零 `u:r:ksu:s0`，最小权限并经 `secilc` 校验）；
   - 清除手机端 `/data/adb/m2381_*` 与 `/metadata/m2381-gki61832`，冷重启验收全硬件正常（电量、相机、NFC、震动、Wi-Fi、流量、蓝牙、指纹/人脸）。
-- **Part C（纯净 `CONFIG_KSU=n` 通用 6.18.70 内核实机验收）**
-  - 在 `ack-618-lts` 切出 `generic-6.18` 分支，增加 `CONFIG_KSU=n` 配置片段并经 GitHub Actions 构建；
-  - 上机实测零 KSU 条件下的完整冷启动、`fastbootd` 与全硬件可用性。
+- **Part C（纯净 `CONFIG_KSU=n` 通用 6.18.70 内核实机验收）— 已完成（2026-12-24）**
+  - 已在 `ack-618-lts` `generic-6.18`（`5b8682c5aaea`）与 `gki-build` `generic-6.18`（`9f2da6f`）完成无 KSU 构建、标准分区产物封装、离线 5 道门禁及实机冷重启验收；待用户确认日常 Root 形态（无 Root / 内置 GKI BakaSU / LKM `init_boot`）与是否进入 Part D。
 - **Part D（合入 `integration-r12` `main`、统一门禁与归档）**
   - 将 `k618-integration` 的验证成果合入 `integration-r12` `main`，纳入 `manifest.json`、`build_rom.py`、`tests/verify_all.py` 与 `tools/device_audit.py`，更新文档与项目记忆。
 
