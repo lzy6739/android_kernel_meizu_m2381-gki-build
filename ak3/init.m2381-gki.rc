@@ -13,6 +13,7 @@ on early-fs
 # and before zygote-start / boot (hal, core, main: audioserver, camera, zygote).
 on load-bpf-programs
     exec_start m2381.runtime_loader
+    exec_start port.vibfix
 
 on property:sys.boot_completed=1
     start m2381.payload_cleanup

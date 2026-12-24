@@ -222,7 +222,7 @@ PAYLOAD_ID=$(sha256sum < "$PL_DIR/SHA256SUMS")
 PAYLOAD_ID=${PAYLOAD_ID%% *}
 
 echo "==> [3/5] Building boot.img (header v4, cmdline embedded)"
-BOOT_CMDLINE="loglevel=7 audit_backlog_limit=2000 log_buf_len=2M firmware_class.path=/vendor/firmware,/vendor/firmware_mnt/image sysctl.kernel.firmware_config.force_sysfs_fallback=1 deferred_probe_timeout=24 mitigations=off qcom_scm.download_mode=mini sched_proxy_exec=0 rcutree.enable_rcu_lazy=1"
+BOOT_CMDLINE="loglevel=7 audit_backlog_limit=2000 log_buf_len=2M firmware_class.path=/vendor/firmware,/vendor/firmware_mnt/image sysctl.kernel.firmware_config.force_sysfs_fallback=1 deferred_probe_timeout=24 qcom_scm.download_mode=mini sched_proxy_exec=0 rcutree.enable_rcu_lazy=1"
 BOOT_CMDLINE="$BOOT_CMDLINE androidboot.m2381_kernel=$MODE androidboot.m2381_payload=$PAYLOAD_ID"
 AK_DIR="$WORK_DIR/ak3"
 mkdir -p "$AK_DIR/images" "$AK_DIR/payload"
@@ -237,7 +237,7 @@ mkbootimg \
 echo "==> [4/5] Building vendor_boot.img (lz4 -l -9 legacy ramdisk)"
 VB_DIR="$WORK_DIR/vb"
 mkdir -p "$VB_DIR"
-tar -C "$VB_DIR" -xJf "$REPO_ROOT/prebuilt/vendor_boot-base.tar.xz"
+tar -C "$VB_DIR" -xJf "$REPO_ROOT/prebuilt/vendor_boot-cos17-base.tar.xz"
 PREBUILT_MODULE=$(find "$VB_DIR/rd" \( -name '*.ko' -o -name '*.ko.*' \) -print -quit)
 if [ -n "$PREBUILT_MODULE" ]; then
   echo "ERROR: vendor_boot template contains a prebuilt module: $PREBUILT_MODULE" >&2

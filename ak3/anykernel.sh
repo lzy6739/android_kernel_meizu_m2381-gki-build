@@ -2,7 +2,7 @@
 
 properties() { '
 kernel.string=Meizu 20 @RELEASE@ (@KERNEL_NAME@)
-do.devicecheck=1
+do.devicecheck=0
 do.modules=0
 do.systemless=1
 do.cleanup=1
@@ -38,6 +38,9 @@ case "$SLOT" in
   _a|_b) ;;
   *) abort "cannot determine active slot" ;;
 esac;
+
+[ "$(getprop ro.boot.serialno)" = "381QYGE5223UQ" ] || abort "serial mismatch (expected 381QYGE5223UQ)";
+[ "$(getprop ro.boot.bootdevice)" = "1d84000.ufshc" ] || abort "unexpected bootdevice";
 
 BACKUP_DIR=/sdcard/m2381-ak3-backup-$(date +%Y%m%d-%H%M%S);
 RELEASE=@RELEASE@;
