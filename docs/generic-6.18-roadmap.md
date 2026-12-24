@@ -23,13 +23,28 @@
   - 原厂 5.15 `vendor_dlkm_a.img`（`30,117,888` B，SHA-256 `f9751222...`）已冷备至 `kernel-618/live-backup-v21/`，`SHA256SUMS` 6/6 校验通过；
   - 新增 `sepolicy/vendor-k618-pmic-glink.cil`（13 条双内核共存 `genfscon` 规则），经真机 `/system/bin/secilc` 合并试编通过（`SECILC_RC=0`），合入 `vendor_a.img`（SHA-256 `861464f0...`）；
   - 停用两处运行时 `pmic_glink` `chcon` 后冷重启实证：15/15 节点标签由内核创建瞬间自动贴好（5 个父目录保持 `u:object_r:sysfs:s0`），`dmesg` 与 `logcat` 中 `hal_health_default` = `0` AVC、`romport_charger` = `0` AVC，`dumpsys battery` 开机正常，`fastmod` `197/197` OK，`0 CFI`/`0 UBSAN`/`0 BUG:`。
-- **Part B0/B1/B2（已完成并冷重启验收）**：完成 `gki-build` (`generic-6.18`) 与 `integration-r12` (`k618-integration`) 分支隔离；`pack-vendor-dlkm.py` 打包 197 `.ko`（省略空 `modules.blocklist`）入 `vendor_dlkm_a.img`（`82a68d98...`），原厂 `vendor.modprobe` `0.949s` 加载 `197/197`；移除 `vendor_boot` 中 `androidboot.init_rc=` 恢复原生 6.18 `fastbootd`；合入 `vendor-k618-{netlink-xperm,runtime}.cil` 修复双卡 5G IMS/短信与蓝牙 `/dev/ttyHS0 -> /dev/ttyMZH0`、`pcie_aspm` `[powersupersave]`、`panic_on_walt_bug=1162141240`；清空 `/data/adb/m2381_*` 与 `/metadata/m2381-gki61832`。
+- **Part A+（`netlink_xperm` 修复，已实机验证）**：
+  - 根因：Android 17 `plat_sepolicy.cil` 开启 `(policycap netlink_xperm)`，在 5.15 下不生效，换上 6.18 后拦截 Android 13 原厂 `vendor_netmgrd` / `vendor_dlsc`，导致无 `rmnet_data*` 网卡、双卡 IMS 未注册、电信收不到短信。
+  - 修复：新增 `sepolicy/vendor-k618-netlink-xperm.cil` 合入 `vendor_a.img`（`gki-build` @ `4dcff96` / `integration-r12` @ `d679694`）；冷重启实证 `rmnet_data0`–`3` 全部 `UP`、双卡 `NR_SA` `IN_SERVICE` + `isImsRegistered=true`，`vendor_netmgrd` / `vendor_dlsc` `nlmsg` 清零，收发短信恢复。
+- **Part B0（已完成）**：建立 `gki-build` (`generic-6.18`) 与 `integration-r12` (`k618-integration`) 分支隔离，资产归位至 `gki-build/{sepolicy,scripts,docs}`。
+- **Part B1（已完成并冷重启验收）**：
+  - 新增通用 `scripts/pack-vendor-dlkm.py`（`gki-build` @ `ff0d5b0`），构建 6.18 `vendor_dlkm_a.img`（`18,993,152` B，SHA-256 `82a68d98...`，209 条目，含 197 个 `.ko` 与 `depmod` 索引，省略空 `modules.blocklist` 避开原厂 `vendor_modprobe.sh` `grep` 退出卡死）。
+  - 去掉 `vendor_boot` 中的 `androidboot.init_rc=/metadata/m2381-gki61832/init.m2381-gki.rc`，原厂 `/vendor/bin/vendor_modprobe.sh`（`u:r:vendor_modprobe:s0`）仅 `0.949s` 独立加载 `197/197` 个模块（`qca_cld3_kiwi_v2.ko` 对应内核模块名 `kiwi_v2`），`vendor.all.modules.ready=1`，`vendor_modprobe` `0` AVC；`nqnfc_2_0_hal_service` 与 `time_daemon` 原生 `running` 无需重启，**6.18 原生 `fastbootd` 完全恢复**（`is-userspace: yes`）。
+- **Part B2（已完成并冷重启验收）**：
+  - 新增 `sepolicy/vendor-k618-runtime.cil`（`hal_bluetooth_default` `hci_attach_dev_33_0` `lnk_file`、`vendor_k618_pcie_aspm_sysfs` 窄类型、`vendor_init_33_0` `proc_33_0` `open/getattr`），并在 `vendor-k618-netlink-xperm.cil` 追加 `hal_tetheroffload_default` `allowx`；三份 CIL 真机 `secilc` `RC=0`。
+  - 在 `vendor` 原生配置文件合入零脚本 6.18 兼容项：`vendor_file_contexts` 与 `ueventd.rc` 补 `/dev/ttyMZH0`，`init.qcom.rc` 补 `symlink /dev/ttyMZH0 /dev/ttyHS0`、`write /sys/module/pcie_aspm/parameters/policy powersupersave`、`write /proc/sys/walt/panic_on_walt_bug 1162141240`；刷入 `vendor_a.img`（SHA-256 `c3f0515a90e3dc49b6594f65246ba02700b00f3018b4fe8bb358de70e7ff5acc`）并清空手机端 `/data/adb/m2381_*` 与 `/metadata/m2381-gki61832`（`ALL_LEGACY_GONE`）。
+  - 冷重启（`30s` 开机，零 KSU 驱动加载器依赖）：`197/197` 加载、蓝牙开机自启 `State: ON`（`bt hci_attach_dev avc: 0`）、`pcie_aspm: [powersupersave]`、`panic_on_walt_bug: 1162141240`、`CFI/UBSAN/BUG: = 0`。
 - **Part C（已完成并真机冷重启验收，2026-12-24）**：
   - `ack-618-lts` `generic-6.18` @ `5b8682c5aaea`（显式 `# CONFIG_KSU is not set`，保留 20/20 B 档加固、`nlmsg_readpriv`/`nlmsg_getneigh` 与 `# CONFIG_VIRTUALIZATION is not set`）。
   - `gki-build` `generic-6.18` @ `9f2da6f`：新增 `lts_enable_ksu`（默认 `false`）与 `package_format: partitions`（跳过 NDK/AK3 工具），新增 `scripts/{pack-partitions.sh,verify_partitions.py,wrap-boot-avb.py}`（`verify_partitions.py` 支持 `lz4` CLI 或 `liblz4.so.1` 回退）。
   - GitHub Actions Run `51547876415` 产出 `meizu20-partitions-lts-6.18.70-4k-g5b8682c5aaea-noksu.zip`（SHA-256 `f85d0b393bc05eb0b9fba3b10985b85647dd2590171fe2efb42c1766eb62c72d`），离线 5 道门禁全部通过（95 + 197 `.ko` 0 重叠、`vermagic` 100% 匹配）。
   - 本地封装：`kernel-618/out/part-images-618-noksu/` 下 `boot_a-6.18-noksu-avb.img`（`100,663,296` B，保留原厂 `AVB0@46891008`/`AVBf@100663232`，SHA-256 `0572147f...`）、`images/vendor_boot.img`（`e55315d3...`，原生无 `androidboot.init_rc=`）、`vendor_dlkm_a.img`（`18,989,056` B，197 `.ko`，UUID `811cca74-963d-52a8-98b1-e83f148eb56e`，SHA-256 `84952b8d...`）。
   - 实机 `381QYGE5223UQ`（`_a`）验收：刷入 `boot_a` + `vendor_boot_a` 后直进新内核原生 `fastbootd`（`is-userspace: yes`，26.5s），刷入 `vendor_dlkm_a` 后冷重启 **41s** 进系统；`uname -a` 为 `6.18.70-4k-g5b8682c5aaea`、`Enforcing`、`/proc/config.gz` 确认 `# CONFIG_KSU is not set` 且 6 项 B 档关键配置 `=y`、`# CONFIG_VIRTUALIZATION is not set`、`which su` = `NO_SU`、`/proc/modules` = `292`（95+197，`ksu_in_modules=0`）、`/dev/ttyHS0 -> /dev/ttyMZH0`（`0660 bluetooth:net_bt hci_attach_dev:s0`）、`CFI/UBSAN/BUG: = 0`、6 个重点域 `avc = 0`；电量 `95%` 充电正常、蓝牙 `State: ON` 且 `STATE_CONNECTED`、Wi-Fi 已连 `OpenWrt`（5765MHz）、双卡（电信+移动）`NR_SA IN_SERVICE [VOICE,SMS,VIDEO]/[DATA,MMS]` 且 `rmnet_data0`–`3` UP、NFC `mState=on`（`nqnfc_2_0_hal_service` / `time_daemon` 均为 `running`）、5 摄可用、马达反馈正常。
+- **Part C+（LKM 侧挂 Root 体系与独立快编流水线，2026-12-24）**：
+  - **独立快编原理**：`m2381_lts.config` 未开启 `CONFIG_MODVERSIONS`，且缺少 `vmlinux` 时 `Makefile.modfinal` 会跳过模块 BTF；因此只需执行 `modules_prepare` + `security/selinux/avc.o`（官方 `tiann/KernelSU` 另需 `headers_install` 以编入 `preinit/runner.elf`），即可在 **2–3 分钟** 内编出与 `6.18.70-4k-g5b8682c5aaea` 精确匹配 `vermagic` 的 `kernelsu.ko`，无需重跑约 70 分钟的整包 LTS 内核编译（注：此前整包编译 Run `51565206382` 在第 17 步满负载运行 `52m30s` 后因 GitHub 托管 runner 虚拟机失联被平台中止）。
+  - **BakaSU LKM（实机验收通过）**：`.github/scripts/build-lts-bakasu-lkm.sh` + `target: lts-lkm`（`gki-build` @ `94384b3`，CI Run `51574822114`，`3m4s`）；产物 `kernel-618/out/bakasu-lkm-618/`（`init_boot-lkm.img` `2,572,288 B` SHA-256 `05292380...`、`kernelsu.ko` `453,528 B` `46598b46...`、`ksud 1.0.0 uapi 7` `9a7d4429...`、`ksuinit` `c8174814...`）；5 道离线门禁全过；经原生 6.18 `fastbootd` 单刷 `init_boot_a`，冷重启 `36s` 进系统：`Enforcing`、`proc_modules=293`（`kernelsu` Live）、`su` 与 `adb_root`（feature `Value: 1`）均可用、零 `CFI/UBSAN/BUG:/Oops`。
+  - **官方 `tiann/KernelSU v3.3.2` LKM（离线验收通过，未刷机留存）**：`.github/scripts/build-lts-kernelsu-lkm.sh` + `target: lts-ksu-lkm`（`gki-build` @ `0a2b094`，CI Run `51582517431`，`2m18s`，`v3.3.2 @ fdd2012b...`）；产物 `kernel-618/out/kernelsu-lkm-618/`（`init_boot-ksu-lkm.img` `2,551,808 B` SHA-256 `71d739a1...`、`kernelsu.ko` `399,840 B` `7cc567a0...`、`KSU_VERSION=32767` 含 `preinit/runner.elf`、`ksud` `6f8bea8e...`、`ksuinit` `3136bb33...`）；5 道离线门禁全过，配对官方 `KernelSU_v3.3.2` 管理器（`me.weishu.kernelsu`）。
+  - **无损三向切换**：仅通过 `fastbootd` 单刷 `init_boot_a` 即可在「无 Root 原厂 `prebuilt/init_boot-cos17-stock.img`」↔「BakaSU LKM `bakasu-lkm-618/init_boot-lkm.img`」↔「官方 KernelSU LKM `kernelsu-lkm-618/init_boot-ksu-lkm.img`」间切换，无需改动 `boot_a`/`vendor_boot_a`/`vendor_dlkm_a`。
 
 ## 4. 已实证关键技术发现
 
@@ -39,21 +54,24 @@
    - `/proc/sys/walt/panic_on_walt_bug`（`1162141240`）
    - `/sys/class/tty/ttyMZH0/dev` → `mknod /dev/ttyHS0`
    - 验证 `/dev/nq-nci` 与 `/dev/rtc0` 早加载后是否不再需要重启服务
-3. **6.18 `fastbootd` 失效根因与恢复策略**：上游 `vendor_boot` 精简掉了原厂 264 个恢复/刷机模块，且在 `vendor_cmdline` 注入 `androidboot.init_rc=/metadata/m2381-gki61832/init.m2381-gki.rc`，导致 `adb reboot fastboot` 进入 `fastbootd` 时卡在 MEIZU 标志。当前刷写逻辑分区可先临时刷入 `live-backup-v21/` 的 5.15 四分区进入原厂 `fastbootd` 作为跳板；Part B1 将验证去掉 `androidboot.init_rc` 劫持后 `fastbootd` 恢复情况。
+3. **6.18 `fastbootd` 失效根因与已恢复状态**：此前上游 `vendor_boot` 精简掉了原厂 264 个恢复/刷机模块，且在 `vendor_cmdline` 注入 `androidboot.init_rc=/metadata/m2381-gki61832/init.m2381-gki.rc`，导致 `adb reboot fastboot` 卡在 MEIZU 标志。已在 Part B1/C 中移除 `androidboot.init_rc=` 并恢复原生 6.18 `fastbootd`（`is-userspace: yes`），后续刷写逻辑分区与 `init_boot_a` 均不再需要 5.15 跳板。
+4. **已知非阻塞尾项**：
+   - `hal_tetheroffload_default`（`ipacm`）在 `nl-msgtype=18/22` 仍记录少量拒绝（`allowx` 已写入 `vendor_sepolicy.cil` 第 11234 行，待 Part D 排查是否为 `nlmsg_readpriv` / `xperm` 细节），不影响短信/通话/Wi-Fi/5G/蓝牙。
+   - `oplus_dump_netcfg`（ColorOS 专有诊断进程）仍记录少量 `nlmsg` 拒绝，属非阻塞诊断项，留待 Part D 按需评估。
+5. **暂缓观察的 6.18.70 偶发问题与复现抓证清单（2026-12-24）**：
+   - **① `adb reboot bootloader` 偶发未进 ABL fastboot、直进 Android**：`19:30:49` 与 `19:47:35` 两次均在 13–14s 内直接枚举 `2a45:0c01`（Android ADB）而未出现 `18d1:d00d`，但 `ro.boot.bootreason` 仍记为 `bootloader`；随后 `20:01~20:03` 连续 `3/3` 次在 7–8s 内正常进入原生 ABL fastboot（`is-userspace: no`、`current-slot: a`）。已观察到 `/dev/block/by-name/misc` 偏移 0 持续残留 `bootonce-bootloader`、`spmi_sdam1/cells/restart@48,1` 开机后读数为 `0x00`、`/sys/fs/pstore/` 为空、`soc:mz_rstinfo` 无 6.18 驱动，且 6.18 `qcom-reboot-reason.ko` 缺少 5.15 魅族 `mz_reasons` 扩展表与 `panic_notifier_list`（根因未证实）。下次复现时抢在 `oplusHmbirdBpfManager` 刷满 `dmesg` 前采集 `/sys/fs/pstore/`、`dmesg | grep -iE 'pon|reboot|sdam|psci|restart|nvmem'`、`misc` 前 128B、`spmi_sdam1/cells/restart@48,1`、`rstinfo` 偏移 `8192` 与宿主机 `journalctl -k`，并补做 `adb reboot` 与 `adb reboot fastboot -> fastboot reboot bootloader` 对照；刷机兜底入口为 `adb -s 381QYGE5223UQ reboot fastboot`。
+   - **② 息屏双击音量键进相机偶发 D-state 内核死锁**：切到 `6.18.70` 后发生过一次，强制重启后未再复现。重启前（纯 `mksh` 内建命令）捕获 `loadavg=75.30`、`84` 个 D 状态线程、`0` 个 R 状态自旋线程、`PSI_IO full avg10=98.61`、`dm-16` 81 在途 I/O 而 `sda` 为 0，多子系统同步停摆且 2s 内关键 IRQ 均 0 增长（代码路径疑汇聚于 `icc_set_bw()` → `bcm-voter.c` → `rpmh-rsc.c`，未抓栈前不作为定论）。下次复现时**先不要重启**，直接通过 root shell（`su`/`adb_root`）用纯内建命令导出所有 D 状态线程的 `/proc/<pid>/task/<tid>/stack` 并执行 `echo w > /proc/sysrq-trigger` + 读取 `dmesg`。
 
 ## 5. 后续分步计划与验收门禁
 
-- **Part B1（单变量验证 `vendor_dlkm_a` + 原厂 `vendor.modprobe` + `fastbootd`）**
-  - 按标准格式构建 6.18 `vendor_dlkm_a.img`（197 个 `.ko` + `modules.load` + `modules.dep`/`alias`/`softdep`），过 EROFS 元数据与跨块符号链接校验；
-  - 去除 `vendor_boot` 中 `androidboot.init_rc=/metadata/...` 劫持，通过 5.15 `fastbootd` 跳板刷入 `vendor_dlkm_a.img` 与新版 `vendor_boot`；
-  - 门禁：原厂 `vendor.modprobe` 加载 197/197 模块、`vendor.all.modules.ready=1`、无新增关键 AVC，并实测 `adb reboot fastboot` 是否恢复正常进入 `fastbootd`。
-- **Part B2（极简 6.18 收尾项 + 彻底清除 `/data/adb/m2381_*` 与 `/metadata/m2381-gki61832`）**
-  - 仅按 B1 实测结果保留必须的 6.18 特有项（零 `u:r:ksu:s0`，最小权限并经 `secilc` 校验）；
-  - 清除手机端 `/data/adb/m2381_*` 与 `/metadata/m2381-gki61832`，冷重启验收全硬件正常（电量、相机、NFC、震动、Wi-Fi、流量、蓝牙、指纹/人脸）。
+- **Part B1（单变量验证 `vendor_dlkm_a` + 原厂 `vendor.modprobe` + `fastbootd`）— 已完成**
+- **Part B2（极简 6.18 收尾项 + 清除 `/data/adb/m2381_*` 与 `/metadata/m2381-gki61832`）— 已完成**
 - **Part C（纯净 `CONFIG_KSU=n` 通用 6.18.70 内核实机验收）— 已完成（2026-12-24）**
-  - 已在 `ack-618-lts` `generic-6.18`（`5b8682c5aaea`）与 `gki-build` `generic-6.18`（`9f2da6f`）完成无 KSU 构建、标准分区产物封装、离线 5 道门禁及实机冷重启验收；待用户确认日常 Root 形态（无 Root / 内置 GKI BakaSU / LKM `init_boot`）与是否进入 Part D。
-- **Part D（合入 `integration-r12` `main`、统一门禁与归档）**
-  - 将 `k618-integration` 的验证成果合入 `integration-r12` `main`，纳入 `manifest.json`、`build_rom.py`、`tests/verify_all.py` 与 `tools/device_audit.py`，更新文档与项目记忆。
+  - 已在 `ack-618-lts` `generic-6.18`（`5b8682c5aaea`）与 `gki-build` `generic-6.18`（`9f2da6f`）完成无 KSU 构建、标准分区产物封装、离线 5 道门禁及实机冷重启验收。
+- **Part C+（LKM 侧挂 Root 流水线：BakaSU + 官方 KernelSU v3.3.2）— 已完成（2026-12-24）**
+  - 已落地 `target: lts-lkm`（BakaSU LKM，实机验收通过）与 `target: lts-ksu-lkm`（官方 `tiann/KernelSU v3.3.2` LKM，离线验收通过、未刷机留存）。
+- **Part D（合入 `integration-r12` `main`、统一门禁与归档）— 待执行**
+  - 将 `k618-integration` 的验证成果合入 `integration-r12` `main`，纳入 `manifest.json`、`build_rom.py`、`tests/verify_all.py` 与 `tools/device_audit.py`，清理非阻塞 AVC，更新文档与项目记忆。
 
 ## 6. 3 分钟无损回退手册（回到 `5.15.119 + v21`）
 
