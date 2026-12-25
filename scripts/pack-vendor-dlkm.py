@@ -93,6 +93,7 @@ def build_vendor_dlkm(
     stock_img: Path,
     out_img: Path,
     dep_prefix: str = "/vendor_dlkm/lib/modules",
+    extra_kos: list[Path] | None = None,
 ) -> None:
     depmod = find_depmod()
     fs_uuid = read_erofs_uuid(stock_img)
@@ -133,6 +134,27 @@ def build_vendor_dlkm(
         missing = [m for m in load_list if m not in ko_files]
         if missing:
             raise RuntimeError(f"modules listed in modules.load missing .ko: {missing}")
+
+        for extra_ko in extra_kos or []:
+            if not extra_ko.is_file():
+                raise FileNotFoundError(f"extra .ko not found: {extra_ko}")
+            name = extra_ko.name
+            if not name.endswith(".ko"):
+                raise ValueError(f"extra module must end with .ko: {extra_ko}")
+            if name in ko_files:
+                raise ValueError(f"extra .ko collides with existing module: {name}")
+            modinfo = subprocess.check_output(
+                ["readelf", "-p", ".modinfo", str(extra_ko)], text=True
+            )
+            vm_lines = [l for l in modinfo.splitlines() if "vermagic=" in l]
+            if not vm_lines or f"vermagic={kernel_release} " not in vm_lines[0]:
+                raise RuntimeError(
+                    f"extra .ko vermagic mismatch for {name}: expected {kernel_release}, got {vm_lines}"
+                )
+            if "-dirty" in vm_lines[0]:
+                raise RuntimeError(f"extra .ko vermagic contains -dirty for {name}: {vm_lines[0]}")
+            ko_files[name] = extra_ko.read_bytes()
+            load_list.append(name)
 
         # Generate depmod indexes strictly from staged 6.18 modules.
         dep_root = tmp / "dep_root"
@@ -248,6 +270,7 @@ def main() -> int:
     parser.add_argument("--stock-vendor-dlkm", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--dep-prefix", default="/vendor_dlkm/lib/modules")
+    parser.add_argument("--extra-ko", action="append", type=Path, default=[], help="Extra .ko module(s) to stage and load")
     args = parser.parse_args()
 
     if args.ak3_zip:
@@ -256,7 +279,7 @@ def main() -> int:
     else:
         tar_bytes = args.modules_tar.read_bytes()
 
-    build_vendor_dlkm(tar_bytes, args.stock_vendor_dlkm, args.out, args.dep_prefix)
+    build_vendor_dlkm(tar_bytes, args.stock_vendor_dlkm, args.out, args.dep_prefix, args.extra_ko)
     return 0
 
 
