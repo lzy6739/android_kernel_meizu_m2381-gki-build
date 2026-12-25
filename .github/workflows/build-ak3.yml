@@ -34,6 +34,7 @@ on:
           - lts
           - lts-lkm
           - lts-ksu-lkm
+          - lts-hans-lkm
           - lts-debug
           - gki
         default: lts
@@ -277,7 +278,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    if: always() && needs.check-changes.result == 'success' && needs.check-changes.outputs.should_build == 'true' && (needs.tools.result == 'success' || (needs.tools.result == 'skipped' && (inputs.package_format || 'partitions') == 'partitions' && inputs.lts_ksu_lkm != true)) && (github.event_name != 'workflow_dispatch' || (inputs.target != 'gki' && inputs.target != 'lts-lkm' && inputs.target != 'lts-ksu-lkm'))
+    if: always() && needs.check-changes.result == 'success' && needs.check-changes.outputs.should_build == 'true' && (needs.tools.result == 'success' || (needs.tools.result == 'skipped' && (inputs.package_format || 'partitions') == 'partitions' && inputs.lts_ksu_lkm != true)) && (github.event_name != 'workflow_dispatch' || (inputs.target != 'gki' && inputs.target != 'lts-lkm' && inputs.target != 'lts-ksu-lkm' && inputs.target != 'lts-hans-lkm'))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -802,6 +803,93 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           path: ${{ steps.build-ksu-lkm.outputs.zip }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+  build-lts-hans-lkm:
+    needs: [check-changes]
+    permissions:
+      contents: read
+      actions: write
+    if: needs.check-changes.outputs.should_build == 'true' && github.event_name == 'workflow_dispatch' && inputs.target == 'lts-hans-lkm'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CLANG_TAG: clang-r639965
+      CLANG_PREBUILT_REF: c85766b30cc6996057b3414cb30a8b2f0f98f75c
+      RUSTUP_TOOLCHAIN: "1.100.0"
+      KCFLAGS: -mtune=cortex-a715 -mllvm -ml-inliner-skip-policy=if-caller-not-cold
+      KRUSTFLAGS: -Ztune-cpu=cortex-a715 -Cdebuginfo=1
+      THINLTO_IMPORT_LIMIT: "40"
+    steps:
+      - name: Checkout gki-build
+        uses: actions/checkout@v4
+        with:
+          path: gki-build
+
+      - name: Prepare host dependencies and mkbootimg
+        run: bash gki-build/.github/scripts/prepare-ak3-host.sh
+
+      - name: Checkout ACK 6.18-lts kernel
+        uses: actions/checkout@v4
+        with:
+          repository: lzy6739/android_kernel_meizu_m2381-ack-6.18-lts
+          ref: ${{ needs.check-changes.outputs.kernel_ref }}
+          path: ack-618-lts
+          fetch-depth: 1
+
+      - name: Restore AOSP Clang (${{ env.CLANG_TAG }})
+        id: clang
+        uses: actions/cache/restore@v4
+        with:
+          path: toolchain/${{ env.CLANG_TAG }}
+          key: aosp-${{ env.CLANG_TAG }}-${{ env.CLANG_PREBUILT_REF }}-v1
+
+      - name: Download AOSP Clang
+        if: steps.clang.outputs.cache-hit != 'true'
+        run: |
+          CLANG_DIR="toolchain/${{ env.CLANG_TAG }}"
+          CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/${{ env.CLANG_PREBUILT_REF }}/${{ env.CLANG_TAG }}.tar.gz"
+          mkdir -p "$CLANG_DIR"
+          for attempt in 1 2 3; do
+            if curl -fsSL "$CLANG_URL" | tar -xz -C "$CLANG_DIR"; then
+              "$CLANG_DIR/bin/clang" --version
+              exit 0
+            fi
+            sleep "$((attempt * 5))"
+          done
+          exit 1
+
+      - name: Restore LTS host bindgen
+        id: lts-bindgen
+        uses: actions/cache/restore@v4
+        with:
+          path: toolchain/lts-host
+          key: lts-bindgen-0.73.2-${{ runner.os }}-${{ runner.arch }}-v1
+
+      - name: Install Rust toolchain, bindgen, and toolchain PATH
+        run: |
+          echo "LIBCLANG_PATH=$PWD/toolchain/${{ env.CLANG_TAG }}/lib" >> "$GITHUB_ENV"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal \
+            --component rust-src --component rustfmt
+          if [ ! -x "$PWD/toolchain/lts-host/bin/bindgen" ]; then
+            cargo install --locked --version 0.73.2 --root "$PWD/toolchain/lts-host" bindgen-cli
+          fi
+          {
+            echo "$HOME/.cargo/bin"
+            echo "$PWD/toolchain/lts-host/bin"
+            echo "$PWD/toolchain/${{ env.CLANG_TAG }}/bin"
+          } >> "$GITHUB_PATH"
+
+      - name: Build standalone oplus_hans.ko LKM
+        id: build-hans-lkm
+        run: bash gki-build/.github/scripts/build-lts-hans-lkm.sh
+
+      - name: Upload LTS oplus_hans LKM artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: ${{ steps.build-hans-lkm.outputs.zip }}
           archive: false
           if-no-files-found: error
           retention-days: 30

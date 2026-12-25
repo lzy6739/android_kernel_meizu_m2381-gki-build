@@ -1,0 +1,4 @@
+ccflags-y += -I$(srctree)/drivers/android -I$(srctree)/kernel/sched
+
+obj-m += oplus_hans.o
+oplus_hans-objs := hans_help.o hans.o hans_netfilter.o
