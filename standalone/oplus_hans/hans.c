@@ -87,7 +87,7 @@ static void hans_kern_support_cgrpv2(void) {
 	printk(KERN_ERR "%s: hans support cgroupv2\n", __func__);
 }
 
-void hans_strcpy(char *dst, const char *src,  size_t size)
+static void hans_strcpy(char *dst, const char *src,  size_t size)
 {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 	strscpy(dst, src, size);

@@ -305,7 +305,7 @@ static bool is_need_check_incoming_transaction(ktime_t current_time, ktime_t sta
 }
 
 /* Get detail frozen transaction binder info, controled by FW */
-void hans_check_uid_proc_status_detail(struct binder_proc *proc, enum message_type type, int to_uid)
+static void hans_check_uid_proc_status_detail(struct binder_proc *proc, enum message_type type, int to_uid)
 {
 	struct rb_node *n = NULL;
 	struct binder_thread *thread = NULL;
