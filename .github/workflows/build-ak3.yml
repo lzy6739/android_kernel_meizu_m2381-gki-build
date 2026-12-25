@@ -283,7 +283,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    if: always() && needs.check-changes.result == 'success' && needs.check-changes.outputs.should_build == 'true' && (needs.tools.result == 'success' || (needs.tools.result == 'skipped' && (inputs.package_format || 'partitions') == 'partitions' && inputs.lts_ksu_lkm != true)) && (github.event_name != 'workflow_dispatch' || (inputs.target != 'gki' && inputs.target != 'lts-lkm' && inputs.target != 'lts-ksu-lkm' && inputs.target != 'lts-hans-lkm'))
+    if: always() && needs.check-changes.result == 'success' && needs.check-changes.outputs.should_build == 'true' && (needs.tools.result == 'success' || (needs.tools.result == 'skipped' && (inputs.package_format || 'partitions') == 'partitions' && inputs.lts_ksu_lkm != true)) && (github.event_name != 'workflow_dispatch' || (inputs.target != 'gki' && inputs.target != 'lts-lkm' && inputs.target != 'lts-ksu-lkm' && inputs.target != 'lts-hans-lkm' && inputs.target != 'lts-susfs-lkm'))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
