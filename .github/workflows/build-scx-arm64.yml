@@ -1,0 +1,75 @@
+name: Build D7 sched_ext (scx) ARM64 Static Binaries
+
+on:
+  push:
+    branches:
+      - feat/d7-sched-ext
+    paths:
+      - '.github/workflows/build-scx-arm64.yml'
+      - 'standalone/scx/**'
+  workflow_dispatch:
+    inputs:
+      scx_ref:
+        description: "sched-ext/scx tag or branch"
+        required: false
+        default: "v1.1.5"
+      schedulers:
+        description: "Space-separated scx packages to build"
+        required: false
+        default: "scx_lavd scx_cosmos scx_flash"
+
+jobs:
+  build-scx-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable toolchain (musl target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+
+      - name: Install build dependencies and LLVM/Clang 22
+        shell: bash
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key | \
+            sudo gpg --dearmor --yes -o /etc/apt/keyrings/apt.llvm.org.gpg
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.gpg] http://apt.llvm.org/${VERSION_CODENAME}/ llvm-toolchain-${VERSION_CODENAME}-22 main" | \
+            sudo tee /etc/apt/sources.list.d/apt.llvm.org.list >/dev/null
+          PKGS=(clang-22 llvm-22 lld musl-tools pkg-config protobuf-compiler libelf-dev zlib1g-dev file binutils)
+          ok=false
+          for attempt in 1 2 3; do
+            if timeout 300 sudo apt-get update -y && timeout 300 sudo apt-get install -y "${PKGS[@]}"; then
+              ok=true
+              break
+            fi
+            echo "::warning::apt attempt ${attempt} failed, retrying in 5s..."
+            sleep 5
+          done
+          if [ "$ok" != true ]; then
+            echo "::error::All apt install attempts failed"
+            exit 1
+          fi
+          echo "/usr/lib/llvm-22/bin" >> "$GITHUB_PATH"
+
+      - name: Build and verify static ARM64 scx binaries
+        env:
+          SCX_REF: ${{ inputs.scx_ref || 'v1.1.5' }}
+          SCX_SCHEDS: ${{ inputs.schedulers || 'scx_lavd scx_cosmos scx_flash' }}
+          OUT_DIR: ${{ github.workspace }}/out-scx
+        run: |
+          chmod +x standalone/scx/build-scx-arm64.sh
+          bash standalone/scx/build-scx-arm64.sh
+
+      - name: Upload scx ARM64 static artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: meizu20-d7-scx-${{ inputs.scx_ref || 'v1.1.5' }}-arm64-static
+          path: out-scx/
+          if-no-files-found: error
+          retention-days: 30
