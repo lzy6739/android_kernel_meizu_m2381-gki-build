@@ -73,10 +73,11 @@ git clone --depth 1 --branch "$SCX_REF" https://github.com/sched-ext/scx.git "$S
 SCX_SHA="$(git -C "$SCX_SRC" rev-parse HEAD)"
 echo "SCX_SHA=$SCX_SHA"
 
+LIBGCC_DIR="$(dirname "$(musl-gcc -print-libgcc-file-name)")"
 cat > "$MUSL_DEPS/musl-ld-wrap.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-exec musl-gcc -fno-lto -fno-use-linker-plugin -L$MUSL_DEPS/lib "\$@" -Wl,--start-group -lelf -lz -lzstd -lobstack -largp -Wl,--end-group
+exec musl-gcc -fno-lto -fno-use-linker-plugin -L$MUSL_DEPS/lib -L$LIBGCC_DIR "\$@" -Wl,--start-group -lelf -lz -lzstd -lobstack -largp -lc -lgcc -Wl,--end-group
 EOF
 chmod +x "$MUSL_DEPS/musl-ld-wrap.sh"
 
