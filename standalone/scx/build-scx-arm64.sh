@@ -15,7 +15,7 @@ echo "OUT_DIR=$OUT_DIR"
 mkdir -p "$OUT_DIR" "$WORK_DIR" "$MUSL_DEPS"
 
 echo "=== Extracting ARM64 musl static libs (libelf/zlib/zstd/argp/obstack) ==="
-docker run --rm -v "$MUSL_DEPS:/out" alpine:edge sh -c '
+docker run --rm -e OUT_UID="$(id -u)" -e OUT_GID="$(id -g)" -v "$MUSL_DEPS:/out" alpine:edge sh -c '
   set -eu
   apk add --no-cache \
     elfutils-dev \
@@ -35,6 +35,7 @@ docker run --rm -v "$MUSL_DEPS:/out" alpine:edge sh -c '
   test -f /out/lib/libelf.a
   test -f /out/lib/libz.a
   test -f /out/lib/libzstd.a
+  chown -R "$OUT_UID:$OUT_GID" /out
 '
 
 for pc in "$MUSL_DEPS"/lib/pkgconfig/*.pc; do
