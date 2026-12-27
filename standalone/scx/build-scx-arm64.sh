@@ -23,18 +23,22 @@ docker run --rm -e OUT_UID="$(id -u)" -e OUT_GID="$(id -g)" -v "$MUSL_DEPS:/out"
     zstd-dev zstd-static \
     argp-standalone \
     musl-obstack-dev \
+    linux-headers \
     pkgconf
   apk add --no-cache libelf-static || true
   mkdir -p /out/lib /out/include /out/lib/pkgconfig
   cp -a /usr/lib/libelf*.a /usr/lib/libz.a /usr/lib/libzstd.a /usr/lib/libargp.a /usr/lib/libobstack.a /out/lib/ 2>/dev/null || true
   cp -a /usr/include/libelf.h /usr/include/gelf.h /usr/include/elf.h /usr/include/nlist.h \
         /usr/include/zlib.h /usr/include/zconf.h /usr/include/zstd*.h /usr/include/elfutils \
+        /usr/include/asm /usr/include/asm-generic /usr/include/linux \
         /out/include/ 2>/dev/null || true
   cp -a /usr/lib/pkgconfig/libelf.pc /usr/lib/pkgconfig/zlib.pc /usr/lib/pkgconfig/libzstd.pc /out/lib/pkgconfig/ 2>/dev/null || true
   ls -la /out/lib /out/lib/pkgconfig
   test -f /out/lib/libelf.a
   test -f /out/lib/libz.a
   test -f /out/lib/libzstd.a
+  test -f /out/include/asm/unistd.h
+  test -f /out/include/asm/types.h
   chown -R "$OUT_UID:$OUT_GID" /out
 '
 
@@ -62,16 +66,25 @@ git clone --depth 1 --branch "$SCX_REF" https://github.com/sched-ext/scx.git "$S
 SCX_SHA="$(git -C "$SCX_SRC" rev-parse HEAD)"
 echo "SCX_SHA=$SCX_SHA"
 
+cat > "$MUSL_DEPS/musl-ld-wrap.sh" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+exec musl-gcc -L$MUSL_DEPS/lib "\$@" -Wl,--start-group -lelf -lz -lzstd -lobstack -largp -Wl,--end-group
+EOF
+chmod +x "$MUSL_DEPS/musl-ld-wrap.sh"
+
 export BPF_CLANG="${BPF_CLANG:-clang-22}"
 export CC_aarch64_unknown_linux_musl="${CC_aarch64_unknown_linux_musl:-musl-gcc}"
 export AR_aarch64_unknown_linux_musl="${AR_aarch64_unknown_linux_musl:-llvm-ar-22}"
-export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="${CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER:-musl-gcc}"
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="$MUSL_DEPS/musl-ld-wrap.sh"
 export PKG_CONFIG_ALLOW_CROSS=1
 export PKG_CONFIG_ALL_STATIC=1
 export PKG_CONFIG_SYSROOT_DIR=/
 export PKG_CONFIG_LIBDIR="$MUSL_DEPS/lib/pkgconfig"
-export LIBBPF_SYS_EXTRA_CFLAGS="-I$MUSL_DEPS/include"
-export RUSTFLAGS="-C target-feature=+crt-static -L native=$MUSL_DEPS/lib"
+export LIBBPF_SYS_EXTRA_CFLAGS="-idirafter $MUSL_DEPS/include"
+export CFLAGS_aarch64_unknown_linux_musl="-idirafter $MUSL_DEPS/include"
+unset RUSTFLAGS || true
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+crt-static -L native=$MUSL_DEPS/lib"
 
 echo "=== Toolchain versions ==="
 "$BPF_CLANG" --version
