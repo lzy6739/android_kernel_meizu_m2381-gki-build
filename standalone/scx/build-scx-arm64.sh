@@ -28,7 +28,7 @@ docker run --rm -e OUT_UID="$(id -u)" -e OUT_GID="$(id -g)" -v "$MUSL_DEPS:/out"
     pkgconf
   apk add --no-cache libelf-static || true
   mkdir -p /out/lib /out/elf-inc /out/uapi-inc /out/lib/pkgconfig
-  cp -a /usr/lib/libelf*.a /usr/lib/libz.a /usr/lib/libzstd.a /usr/lib/libargp.a /usr/lib/libobstack.a /out/lib/ 2>/dev/null || true
+  cp -a /usr/lib/libelf*.a /usr/lib/libz.a /lib/libz.a /usr/lib/libzstd.a /usr/lib/libargp.a /usr/lib/libobstack.a /out/lib/ 2>/dev/null || true
   cp -a /usr/include/elf.h /usr/include/gelf.h /usr/include/libelf.h /usr/include/nlist.h \
         /usr/include/elfutils /usr/include/zlib.h /usr/include/zconf.h /usr/include/zstd*.h \
         /out/elf-inc/ 2>/dev/null || true
