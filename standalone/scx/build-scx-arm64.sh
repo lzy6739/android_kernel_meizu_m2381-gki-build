@@ -18,6 +18,7 @@ echo "=== Extracting ARM64 musl static libs (libelf/zlib/zstd/argp/obstack) ==="
 docker run --rm -e OUT_UID="$(id -u)" -e OUT_GID="$(id -g)" -v "$MUSL_DEPS:/out" alpine:edge sh -c '
   set -eu
   apk add --no-cache \
+    musl-dev \
     elfutils-dev \
     zlib-dev zlib-static \
     zstd-dev zstd-static \
@@ -26,19 +27,25 @@ docker run --rm -e OUT_UID="$(id -u)" -e OUT_GID="$(id -g)" -v "$MUSL_DEPS:/out"
     linux-headers \
     pkgconf
   apk add --no-cache libelf-static || true
-  mkdir -p /out/lib /out/include /out/lib/pkgconfig
+  mkdir -p /out/lib /out/elf-inc /out/uapi-inc /out/lib/pkgconfig
   cp -a /usr/lib/libelf*.a /usr/lib/libz.a /usr/lib/libzstd.a /usr/lib/libargp.a /usr/lib/libobstack.a /out/lib/ 2>/dev/null || true
-  cp -a /usr/include/libelf.h /usr/include/gelf.h /usr/include/elf.h /usr/include/nlist.h \
-        /usr/include/zlib.h /usr/include/zconf.h /usr/include/zstd*.h /usr/include/elfutils \
-        /usr/include/asm /usr/include/asm-generic /usr/include/linux \
-        /out/include/ 2>/dev/null || true
+  cp -a /usr/include/elf.h /usr/include/gelf.h /usr/include/libelf.h /usr/include/nlist.h \
+        /usr/include/elfutils /usr/include/zlib.h /usr/include/zconf.h /usr/include/zstd*.h \
+        /out/elf-inc/ 2>/dev/null || true
+  cp -a /usr/include/asm /usr/include/asm-generic /usr/include/linux \
+        /out/uapi-inc/ 2>/dev/null || true
   cp -a /usr/lib/pkgconfig/libelf.pc /usr/lib/pkgconfig/zlib.pc /usr/lib/pkgconfig/libzstd.pc /out/lib/pkgconfig/ 2>/dev/null || true
   ls -la /out/lib /out/lib/pkgconfig
   test -f /out/lib/libelf.a
   test -f /out/lib/libz.a
   test -f /out/lib/libzstd.a
-  test -f /out/include/asm/unistd.h
-  test -f /out/include/asm/types.h
+  test -f /out/elf-inc/elf.h
+  test -f /out/elf-inc/gelf.h
+  test -f /out/uapi-inc/asm/unistd.h
+  test -f /out/uapi-inc/asm/types.h
+  if ! grep -q "Elf64_Relr" /out/elf-inc/elf.h; then
+    printf "\n#ifndef Elf64_Relr\ntypedef Elf64_Xword Elf64_Relr;\ntypedef Elf32_Word Elf32_Relr;\n#endif\n" >> /out/elf-inc/elf.h
+  fi
   chown -R "$OUT_UID:$OUT_GID" /out
 '
 
@@ -48,9 +55,9 @@ for pc in "$MUSL_DEPS"/lib/pkgconfig/*.pc; do
     -e "s|^prefix=.*|prefix=$MUSL_DEPS|g" \
     -e "s|^exec_prefix=.*|exec_prefix=$MUSL_DEPS|g" \
     -e "s|^libdir=.*|libdir=$MUSL_DEPS/lib|g" \
-    -e "s|^includedir=.*|includedir=$MUSL_DEPS/include|g" \
+    -e "s|^includedir=.*|includedir=$MUSL_DEPS/elf-inc|g" \
     -e "s|/usr/lib|$MUSL_DEPS/lib|g" \
-    -e "s|/usr/include|$MUSL_DEPS/include|g" \
+    -e "s|/usr/include|$MUSL_DEPS/elf-inc|g" \
     "$pc"
 done
 
@@ -81,8 +88,8 @@ export PKG_CONFIG_ALLOW_CROSS=1
 export PKG_CONFIG_ALL_STATIC=1
 export PKG_CONFIG_SYSROOT_DIR=/
 export PKG_CONFIG_LIBDIR="$MUSL_DEPS/lib/pkgconfig"
-export LIBBPF_SYS_EXTRA_CFLAGS="-idirafter $MUSL_DEPS/include"
-export CFLAGS_aarch64_unknown_linux_musl="-idirafter $MUSL_DEPS/include"
+export LIBBPF_SYS_EXTRA_CFLAGS="-I$MUSL_DEPS/elf-inc -idirafter $MUSL_DEPS/uapi-inc"
+export CFLAGS_aarch64_unknown_linux_musl="-I$MUSL_DEPS/elf-inc -idirafter $MUSL_DEPS/uapi-inc"
 unset RUSTFLAGS || true
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+crt-static -L native=$MUSL_DEPS/lib"
 
