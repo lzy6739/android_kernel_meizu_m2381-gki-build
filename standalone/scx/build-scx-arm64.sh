@@ -18,12 +18,13 @@ echo "=== Extracting ARM64 musl static libs (libelf/zlib/zstd/argp/obstack) ==="
 docker run --rm -v "$MUSL_DEPS:/out" alpine:edge sh -c '
   set -eu
   apk add --no-cache \
-    elfutils-dev elfutils-static \
+    elfutils-dev \
     zlib-dev zlib-static \
     zstd-dev zstd-static \
     argp-standalone \
-    musl-obstack-dev musl-obstack-static \
+    musl-obstack-dev \
     pkgconf
+  apk add --no-cache libelf-static || true
   mkdir -p /out/lib /out/include /out/lib/pkgconfig
   cp -a /usr/lib/libelf*.a /usr/lib/libz.a /usr/lib/libzstd.a /usr/lib/libargp.a /usr/lib/libobstack.a /out/lib/ 2>/dev/null || true
   cp -a /usr/include/libelf.h /usr/include/gelf.h /usr/include/elf.h /usr/include/nlist.h \
@@ -31,6 +32,9 @@ docker run --rm -v "$MUSL_DEPS:/out" alpine:edge sh -c '
         /out/include/ 2>/dev/null || true
   cp -a /usr/lib/pkgconfig/libelf.pc /usr/lib/pkgconfig/zlib.pc /usr/lib/pkgconfig/libzstd.pc /out/lib/pkgconfig/ 2>/dev/null || true
   ls -la /out/lib /out/lib/pkgconfig
+  test -f /out/lib/libelf.a
+  test -f /out/lib/libz.a
+  test -f /out/lib/libzstd.a
 '
 
 for pc in "$MUSL_DEPS"/lib/pkgconfig/*.pc; do
