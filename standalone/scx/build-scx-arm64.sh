@@ -149,7 +149,9 @@ for s in $SCX_SCHEDS; do
 
   VER_OUT="$("$DST_BIN" --version 2>&1)"
   echo "version: $VER_OUT"
-  "$DST_BIN" --help >/dev/null
+  test -n "$VER_OUT"
+  HELP_OUT="$("$DST_BIN" --help 2>&1 || true)"
+  echo "$HELP_OUT" | grep -qi "usage:"
   echo "$s size=$(stat -c%s "$DST_BIN") sha256=$(sha256sum "$DST_BIN" | awk '{print $1}')" >> "$BUILD_INFO"
 done
 
