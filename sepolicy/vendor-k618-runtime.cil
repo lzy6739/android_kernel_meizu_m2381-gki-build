@@ -10,3 +10,13 @@
 (genfscon sysfs "/module/pcie_aspm/parameters/policy" (u object_r vendor_k618_pcie_aspm_sysfs ((s0) (s0))))
 (allow vendor_init_33_0 vendor_k618_pcie_aspm_sysfs (file (write open getattr)))
 (allow vendor_init_33_0 proc_33_0 (file (open getattr)))
+
+; 3. Linux 6.18 wakeup sysfs nodes missing stock 5.15 sysfs_wakeup labels (K1).
+(genfscon sysfs "/devices/platform/soc/a600000.ssusb/a600000.dwc3/wakeup" (u object_r sysfs_wakeup ((s0) (s0))))
+(genfscon sysfs "/devices/platform/soc/ac0000.qcom,qupv3_1_geni_se/a90000.i2c/i2c-5/5-005d/wakeup" (u object_r sysfs_wakeup ((s0) (s0))))
+
+; 4. Android 17 android.display stats battery/capacity before read; stock only allowed (read open) (K2).
+(allow system_server_33_0 vendor_sysfs_battery_supply (file (getattr)))
+
+; 5. Allow ColorOS oiface read-only GPU load/clock stats on stock vendor_sysfs_kgsl (K3, via 33.0 mapping).
+(allow oiface_33_0 vendor_sysfs_kgsl (file (read open getattr)))
