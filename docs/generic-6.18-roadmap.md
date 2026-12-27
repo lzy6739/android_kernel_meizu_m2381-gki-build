@@ -45,7 +45,7 @@
   - **BakaSU LKM（实机验收通过）**：`.github/scripts/build-lts-bakasu-lkm.sh` + `target: lts-lkm`（`gki-build` @ `94384b3`，CI Run `51574822114`，`3m4s`）；产物 `kernel-6.18/out/bakasu-lkm-618/`（`init_boot-lkm.img` `2,572,288 B` SHA-256 `05292380...`、`kernelsu.ko` `453,528 B` `46598b46...`、`ksud 1.0.0 uapi 7` `9a7d4429...`、`ksuinit` `c8174814...`）；5 道离线门禁全过；经原生 6.18 `fastbootd` 单刷 `init_boot_a`，冷重启 `36s` 进系统：`Enforcing`、`proc_modules=293`（`kernelsu` Live）、`su` 与 `adb_root`（feature `Value: 1`）均可用、零 `CFI/UBSAN/BUG:/Oops`。
   - **官方 `tiann/KernelSU v3.3.2` LKM（离线验收通过，未刷机留存）**：`.github/scripts/build-lts-kernelsu-lkm.sh` + `target: lts-ksu-lkm`（`gki-build` @ `0a2b094`，CI Run `51582517431`，`2m18s`，`v3.3.2 @ fdd2012b...`）；产物 `kernel-6.18/out/kernelsu-lkm-618/`（`init_boot-ksu-lkm.img` `2,551,808 B` SHA-256 `71d739a1...`、`kernelsu.ko` `399,840 B` `7cc567a0...`、`KSU_VERSION=32767` 含 `preinit/runner.elf`、`ksud` `6f8bea8e...`、`ksuinit` `3136bb33...`）；5 道离线门禁全过，配对官方 `KernelSU_v3.3.2` 管理器（`me.weishu.kernelsu`）。
   - **无损三向切换**：仅通过 `fastbootd` 单刷 `init_boot_a` 即可在「无 Root 原厂 `prebuilt/init_boot-cos17-stock.img`」↔「BakaSU LKM `bakasu-lkm-618/init_boot-lkm.img`」↔「官方 KernelSU LKM `kernelsu-lkm-618/init_boot-ksu-lkm.img`」间切换，无需改动 `boot_a`/`vendor_boot_a`/`vendor_dlkm_a`。
-- **OPPO HANS 墓碑独立 LKM（D6，2026-12-25）**：
+- **OPPO HANS 墓碑独立 LKM（D6，2026-12-25，ColorOS 可选外部模块，不进通用 197 模块基线）**：
   - 源码位于 `standalone/oplus_hans/`（源自 `OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850` 分支 `oneplus/sm8850_b_16.0.0_oneplus_15` 的 `vendor/oplus/kernel/hans/`，已按 Linux 6.18.70 适配 `binder_procs` 判空、`android_oem_data1` 置空、`is_belong_cpugrp()`、`genl_family` 与 `copy_from_user_nofault`）。
   - 新增 `.github/scripts/build-lts-hans-lkm.sh` 与独立快编 `target: lts-hans-lkm`（CI Run `51745856081`，`2m10s`）；产出 `kernel-6.18/out/hans-lkm-618/oplus_hans.ko`（`40,888 B`，SHA-256 `6f48a4657c6ad05109e7ac7cf5b575a8e5e85def26ea3fb27e37cd80d6e3706e`，48/48 未定义导入符号经真机 `/proc/kallsyms` 实证零缺失）。
   - `scripts/pack-vendor-dlkm.py` 新增可选 `--extra-ko` 参数（含 `vermagic` 校验），打包产出 `vendor_dlkm_a-hans.img`（`19,005,440 B`，SHA-256 `41867649c21fdc3ad006f5562604e5951342c89f6489ddf279e2737c1ba9c596`，198 `.ko`，UUID `811cca74-963d-52a8-98b1-e83f148eb56e`）。
@@ -75,8 +75,10 @@
   - 已在 `ack-618-lts` `generic-6.18`（`5b8682c5aaea`）与 `gki-build` `generic-6.18`（`9f2da6f`）完成无 KSU 构建、标准分区产物封装、离线 5 道门禁及实机冷重启验收。
 - **Part C+（LKM 侧挂 Root 流水线：BakaSU + 官方 KernelSU v3.3.2）— 已完成（2026-12-24）**
   - 已落地 `target: lts-lkm`（BakaSU LKM，实机验收通过）与 `target: lts-ksu-lkm`（官方 `tiann/KernelSU v3.3.2` LKM，离线验收通过、未刷机留存）。
-- **Part D（合入 `rom-coloros17` `main`、统一门禁与归档）— 待执行**
-  - 将 `k618-integration` 的验证成果合入 `rom-coloros17` `main`，纳入 `manifest.json`、`build_rom.py`、`tests/verify_all.py` 与 `tools/device_audit.py`，清理非阻塞 AVC，更新文档与项目记忆。
+- **Part D（边界收口与分支合并，已完成 2026-12-28）**
+  - ColorOS 专有 `vendor` SELinux 策略（`oiface_33_0` K3 与 `vendor-k618-d8-gameopt.cil`）已迁出至 `rom-coloros17/c86/{polish/vendor_coloros_oiface.cil,gameopt/vendor_d8_gameopt.cil}`，`gki-build/sepolicy/` 恢复为纯魅族 20 通用 6.18 硬件策略。
+  - `standalone/oplus_hans/` 与 `standalone/oplus_gameopt/` 作为 ColorOS 可选外部 LKM 保留在此共用 CI 交叉编译，不进入通用 197 模块基线。
+  - `gki-build` 的 `generic-6.18` 已合并至 `main` 并清理远端重复分支 `origin/generic-618`；`rom-coloros17` 已完成单次声明式 C.86 收敛并合并晋升 `main`（R12 保留 Tag `r12-v21`）。非阻塞 `hal_tetheroffload_default` / `oplus_dump_netcfg` `nlmsg` 尾项留作日常观察。详细手册见 `rom-coloros17/docs/`。
 
 ## 6. 3 分钟无损回退手册（回到 `5.15.119 + v21`）
 

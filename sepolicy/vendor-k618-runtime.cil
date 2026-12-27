@@ -17,6 +17,3 @@
 
 ; 4. Android 17 android.display stats battery/capacity before read; stock only allowed (read open) (K2).
 (allow system_server_33_0 vendor_sysfs_battery_supply (file (getattr)))
-
-; 5. Allow ColorOS oiface read-only GPU load/clock stats on stock vendor_sysfs_kgsl (K3, via 33.0 mapping).
-(allow oiface_33_0 vendor_sysfs_kgsl (file (read open getattr)))
