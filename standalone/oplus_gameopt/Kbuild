@@ -1,0 +1,25 @@
+ccflags-y += -I$(src) -I$(srctree)/kernel/sched -I$(srctree)/kernel/time -I$(srctree)/kernel/sched/walt
+
+obj-m += oplus_bsp_game_opt.o
+oplus_bsp_game_opt-objs := \
+	cpu_load.o \
+	cpufreq_limits.o \
+	debug.o \
+	early_detect.o \
+	game_ctrl.o \
+	rt_info.o \
+	task_load_track.o \
+	task_util.o \
+	multi_task_util.o \
+	multi_rt_info.o \
+	yield_opt.o \
+	frame_load.o \
+	frame_sync.o \
+	task_boost/heavy_task_boost.o \
+	task_boost/boost_proc.o \
+	frame_detect/frame_detect.o \
+	oem_data/game_oem_data.o \
+	critical_task_boost.o \
+	hybrid_frame_sync.o \
+	game_sysctl.o \
+	rwsem_opt.o
