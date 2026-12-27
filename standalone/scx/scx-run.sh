@@ -12,6 +12,7 @@ SCX_STATE="/sys/kernel/sched_ext/state"
 ORIG_P0=""
 ORIG_P3=""
 ORIG_P7=""
+CHILD_PID=""
 RESTORE_NEEDED=0
 
 show_status() {
@@ -52,9 +53,33 @@ restore_walt_default() {
     show_status
 }
 
+on_signal() {
+    trap - INT TERM HUP
+    if [ -n "$CHILD_PID" ]; then
+        kill -INT "$CHILD_PID" 2>/dev/null || true
+        wait "$CHILD_PID" 2>/dev/null || true
+        CHILD_PID=""
+    fi
+    exit 130
+}
+
 cleanup() {
     rc=$?
     trap - EXIT INT TERM HUP
+    if [ -n "$CHILD_PID" ]; then
+        kill -INT "$CHILD_PID" 2>/dev/null || true
+        j=0
+        while [ "$j" -lt 30 ]; do
+            kill -0 "$CHILD_PID" 2>/dev/null || break
+            sleep 0.1 2>/dev/null || sleep 1
+            j=$((j + 1))
+        done
+        if kill -0 "$CHILD_PID" 2>/dev/null; then
+            kill -KILL "$CHILD_PID" 2>/dev/null || true
+        fi
+        wait "$CHILD_PID" 2>/dev/null || true
+        CHILD_PID=""
+    fi
     if [ "$RESTORE_NEEDED" -eq 1 ]; then
         echo "[scx-run] Waiting for sched_ext to return to disabled..."
         i=0
@@ -134,7 +159,8 @@ ORIG_P7="$(cat "$CPUFREQ_BASE/policy7/scaling_governor")"
 echo "[scx-run] Baseline:"
 show_status
 
-trap cleanup EXIT INT TERM HUP
+trap cleanup EXIT
+trap on_signal INT TERM HUP
 RESTORE_NEEDED=1
 
 echo "[scx-run] Switching cpufreq governors to schedutil..."
@@ -143,4 +169,9 @@ for p in $POLICIES; do
 done
 
 echo "[scx-run] Starting $BIN $*"
-"$BIN" "$@"
+rc=0
+"$BIN" "$@" &
+CHILD_PID=$!
+wait "$CHILD_PID" || rc=$?
+CHILD_PID=""
+exit "$rc"
