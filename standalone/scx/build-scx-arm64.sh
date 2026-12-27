@@ -15,7 +15,7 @@ echo "OUT_DIR=$OUT_DIR"
 mkdir -p "$OUT_DIR" "$WORK_DIR" "$MUSL_DEPS"
 
 echo "=== Extracting ARM64 musl static libs (libelf/zlib/zstd/argp/obstack) ==="
-docker run --rm -e OUT_UID="$(id -u)" -e OUT_GID="$(id -g)" -v "$MUSL_DEPS:/out" alpine:edge sh -c '
+docker run --rm -e OUT_UID="$(id -u)" -e OUT_GID="$(id -g)" -v "$MUSL_DEPS:/out" alpine:3.20 sh -c '
   set -eu
   apk add --no-cache \
     musl-dev \
@@ -76,7 +76,7 @@ echo "SCX_SHA=$SCX_SHA"
 cat > "$MUSL_DEPS/musl-ld-wrap.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-exec musl-gcc -L$MUSL_DEPS/lib "\$@" -Wl,--start-group -lelf -lz -lzstd -lobstack -largp -Wl,--end-group
+exec musl-gcc -fno-lto -fno-use-linker-plugin -L$MUSL_DEPS/lib "\$@" -Wl,--start-group -lelf -lz -lzstd -lobstack -largp -Wl,--end-group
 EOF
 chmod +x "$MUSL_DEPS/musl-ld-wrap.sh"
 
