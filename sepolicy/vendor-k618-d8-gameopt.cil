@@ -1,0 +1,9 @@
+; D8: standalone vendor SELinux policy for oplus_bsp_game_opt.ko (/proc/game_opt).
+; Kept separate from vendor-k618-runtime.cil for clean D7/D8 parallel development.
+(type oplus_game_opt_proc)
+(roletype object_r oplus_game_opt_proc)
+(typeattributeset fs_type (oplus_game_opt_proc))
+(typeattributeset proc_type (oplus_game_opt_proc))
+
+(genfscon proc "/game_opt" (u object_r oplus_game_opt_proc ((s0) (s0))))
+(genfscon proc "/sys/game_frame_sync" (u object_r oplus_game_opt_proc ((s0) (s0))))
