@@ -16,14 +16,23 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+BAKASU_SRC="${BAKASU_SRC:-}"
+if [ -z "$BAKASU_SRC" ]; then
+  if [ -s "$PWD/BakaSU/kernel/Kbuild" ]; then
+    BAKASU_SRC="$PWD/BakaSU"
+  else
+    BAKASU_SRC="$PWD/ack-618-lts/BakaSU"
+  fi
+fi
+
 export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-
 
 if [ "$STANDALONE" = "true" ]; then
-  echo "==> [--standalone] Preparing minimal out-kernel for BakaSU LKM"
+  echo "==> [--standalone] Preparing minimal out-kernel for BakaSU LKM (src=$BAKASU_SRC)"
   for req in \
     ack-618-lts/Makefile \
     ack-618-lts/arch/arm64/configs/m2381_lts.config \
-    ack-618-lts/BakaSU/kernel/Kbuild \
+    "$BAKASU_SRC/kernel/Kbuild" \
     tools-bin/ksuinit \
     tools-bin/ksud \
     gki-build/prebuilt/init_boot-cos17-stock.img; do
@@ -65,7 +74,7 @@ else
     tools-bin/ksuinit \
     tools-bin/ksud \
     gki-build/prebuilt/init_boot-cos17-stock.img \
-    ack-618-lts/BakaSU/kernel/Kbuild; do
+    "$BAKASU_SRC/kernel/Kbuild"; do
     if [ ! -s "$req" ]; then
       echo "ERROR: required input missing or empty: $req" >&2
       exit 1
@@ -82,7 +91,7 @@ REL="$(cat out-kernel/include/config/kernel.release)"
 echo "==> Building BakaSU LKM for LTS kernel release: $REL (standalone=$STANDALONE)"
 
 rm -rf "$PWD/bakasu-lkm"
-cp -a "$PWD/ack-618-lts/BakaSU" "$PWD/bakasu-lkm"
+cp -a "$BAKASU_SRC" "$PWD/bakasu-lkm"
 
 KSU_INIT="$PWD/bakasu-lkm/kernel/core/init.c"
 GKI_NS='MODULE_IMPORT_NS("ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");'
@@ -151,14 +160,22 @@ bash gki-build/scripts/pack-init-boot.sh \
   "$KSU_KO" \
   out-lkm/init_boot-lkm.img
 
+BAKASU_SHA="$(git -C "$BAKASU_SRC" rev-parse HEAD 2>/dev/null || true)"
+if [ -z "$BAKASU_SHA" ] && [ -s "$BAKASU_SRC/upstream.mk" ]; then
+  BAKASU_SHA="$(awk -F ':=' '$1 ~ /^KSU_UPSTREAM_COMMIT[[:space:]]*$/ { gsub(/[[:space:]]/, "", $2); print $2 }' "$BAKASU_SRC/upstream.mk" || true)"
+fi
+BAKASU_SHA="${BAKASU_SHA:-unknown}"
+BAKASU_REF_VAL="${BAKASU_REF:-$(git -C "$BAKASU_SRC" describe --tags --exact-match 2>/dev/null || echo snapshot)}"
+
 cp -f "$KSU_KO" out-lkm/kernelsu.ko
 install -m 0755 tools-bin/ksud out-lkm/ksud
 install -m 0755 tools-bin/ksuinit out-lkm/ksuinit
 printf '%s\n' "$REL" > out-lkm/kernel.release
+printf '%s %s\n' "$BAKASU_REF_VAL" "$BAKASU_SHA" > out-lkm/bakasu.version
 
 (
   cd out-lkm
-  sha256sum init_boot-lkm.img kernelsu.ko ksud ksuinit kernel.release > SHA256SUMS
+  sha256sum init_boot-lkm.img kernelsu.ko ksud ksuinit kernel.release bakasu.version > SHA256SUMS
 )
 
 OUT_ZIP="$PWD/out/meizu20-bakasu-lkm-lts-${REL}.zip"
@@ -175,5 +192,6 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
   {
     echo "zip=$OUT_ZIP"
     echo "release=$REL"
+    echo "out_dir=$PWD/out-lkm"
   } >> "$GITHUB_OUTPUT"
 fi
