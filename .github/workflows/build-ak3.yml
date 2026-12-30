@@ -355,7 +355,7 @@ jobs:
           OWN_PREFIX: aosp-clang-
           KEEP_KEYS: |
             ${{ steps.clang.outputs.cache-primary-key }}
-        run: python3 gki-build/.github/scripts/prune-ccache.py
+        run: python3 -B gki-build/.github/scripts/prune-ccache.py
 
       - name: Cache AOSP Clang before building
         if: steps.clang.outputs.cache-hit != 'true'
@@ -469,7 +469,7 @@ jobs:
           CCACHE_MAXSIZE: 1.0G
         run: |
           echo "LTS_OOT_BUILD_STARTED=1" >> "$GITHUB_ENV"
-          python3 gki-build/build.py build-modules \
+          python3 -B gki-build/build.py build-modules \
             --kernel-src ack-6.18-lts \
             --kernel-out out-kernel \
             --modules-src m2381-modules \
@@ -551,7 +551,7 @@ jobs:
             if [ "${LTS_NO_AUTOFDO:-false}" = "true" ]; then
               ZIP_CHECK_ARGS+=(--allow-ete-extra)
             fi
-            python3 gki-build/scripts/check-ak3-zip.py "${{ steps.pack.outputs.zip }}" out-kernel/arch/arm64/boot/Image \
+            python3 -B gki-build/scripts/check-ak3-zip.py "${{ steps.pack.outputs.zip }}" out-kernel/arch/arm64/boot/Image \
               lts "${{ steps.pack.outputs.release }}" "${ZIP_CHECK_ARGS[@]}"
           fi
 
@@ -1104,7 +1104,7 @@ jobs:
 
       - name: Fetch official Google GKI artifacts
         run: |
-          python3 gki-build/build.py fetch-gki --build-id "$GKI_BUILD_ID" --out prebuilt-gki
+          python3 -B gki-build/build.py fetch-gki --build-id "$GKI_BUILD_ID" --out prebuilt-gki
           REL="$(sed -n 's/^kernel_release=//p' prebuilt-gki/gki-info.txt)"
           if [[ ! "$REL" =~ ^6\.18\.[0-9]+-android17-6($|-) ]]; then
             echo "::error::Google build $GKI_BUILD_ID must be android17-6.18 KMI 6 (kernel_release=$REL)"
@@ -1172,7 +1172,7 @@ jobs:
           OWN_PREFIX: gki-tools-
           KEEP_KEYS: |
             ${{ steps.gki-cache.outputs.cache-primary-key }}
-        run: python3 gki-build/.github/scripts/prune-ccache.py
+        run: python3 -B gki-build/.github/scripts/prune-ccache.py
 
       - name: Save the verified GKI toolchain
         if: steps.gki-cache.outputs.cache-hit != 'true'
@@ -1237,7 +1237,7 @@ jobs:
           # These protected providers come only from Google's signed archive.
           sed -i '/^obj-y += \(bluetooth\|net_bluetooth\|net_bluetooth_hidp\|net_bluetooth_rfcomm\|net_rfkill\)\/$/d' \
             m2381-modules/qcom/soc/Kbuild
-          python3 gki-build/build.py build-modules \
+          python3 -B gki-build/build.py build-modules \
             --kernel-src google-ack \
             --kernel-out out-google-bakasu \
             --modules-src m2381-modules \
@@ -1253,7 +1253,7 @@ jobs:
       - name: Check vendor task layout against the official GKI
         working-directory: ${{ env.BUILD_ROOT }}
         run: |
-          python3 gki-build/scripts/check-gki-module-abi.py --task-layout prebuilt-gki/vmlinux \
+          python3 -B gki-build/scripts/check-gki-module-abi.py --task-layout prebuilt-gki/vmlinux \
             out-google-bakasu/device-walt/sched-walt.ko \
             out-google-bakasu/m2381-external/qcom/opensource/graphics-kernel/msm_kgsl.ko
 
@@ -1293,9 +1293,9 @@ jobs:
         run: |
           bash gki-build/scripts/check-ak3-modules.sh out-ak3-pack/vb/rd out-ak3-pack/payload-stage \
             "${{ steps.pack.outputs.release }}" prebuilt-gki/vmlinux.symvers prebuilt-gki
-          python3 gki-build/scripts/check-ak3-zip.py "${{ steps.pack.outputs.zip }}" prebuilt-gki/Image \
+          python3 -B gki-build/scripts/check-ak3-zip.py "${{ steps.pack.outputs.zip }}" prebuilt-gki/Image \
             gki "${{ steps.pack.outputs.release }}" prebuilt-gki/signed-sysdlkm
-          python3 gki-build/scripts/check-gki-module-abi.py \
+          python3 -B gki-build/scripts/check-gki-module-abi.py \
             "$GKI_CLANG_BIN/llvm-readelf" prebuilt-gki/vmlinux prebuilt-gki/signed-sysdlkm \
             out-ak3-pack/vb/rd/lib/modules out-ak3-pack/payload-stage BakaSU/kernel/kernelsu.ko
 

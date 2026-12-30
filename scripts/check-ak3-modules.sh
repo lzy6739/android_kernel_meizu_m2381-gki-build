@@ -47,7 +47,7 @@ done < "$modules/modules.dep"
 # is_protected && !sig_ok).  The ABI gate only inspects exports, so check
 # imports here against the flag table of the kernel that will load them.
 if [ -f "$builtin_dir/vmlinux" ]; then
-    python3 "$(dirname "$0")/check-protected-imports.py" \
+    python3 -B "$(dirname "$0")/check-protected-imports.py" \
         --vmlinux "$builtin_dir/vmlinux" \
         --signed-dir "$builtin_dir/signed-sysdlkm" \
         "$early"/*.ko "$late"/*.ko

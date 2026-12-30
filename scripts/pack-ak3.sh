@@ -237,7 +237,14 @@ mkbootimg \
 echo "==> [4/5] Building vendor_boot.img (lz4 -l -9 legacy ramdisk)"
 VB_DIR="$WORK_DIR/vb"
 mkdir -p "$VB_DIR"
-tar -C "$VB_DIR" -xJf "$REPO_ROOT/prebuilt/vendor_boot-cos17-base.tar.xz"
+tar -C "$VB_DIR" -xJf "$REPO_ROOT/prebuilt/vendor_boot-base.tar.xz"
+FSTAB_FILE="$VB_DIR/rd/first_stage_ramdisk/fstab.qcom"
+FSTAB_APPEND="$REPO_ROOT/templates/fstab.qcom.cos17.append"
+[ -f "$FSTAB_FILE" ] || { echo "ERROR: missing vendor_boot fstab: $FSTAB_FILE" >&2; exit 1; }
+[ -s "$FSTAB_APPEND" ] || { echo "ERROR: missing ColorOS fstab template: $FSTAB_APPEND" >&2; exit 1; }
+if ! grep -q '^my_product[[:space:]]' "$FSTAB_FILE"; then
+  cat "$FSTAB_APPEND" >> "$FSTAB_FILE"
+fi
 PREBUILT_MODULE=$(find "$VB_DIR/rd" \( -name '*.ko' -o -name '*.ko.*' \) -print -quit)
 if [ -n "$PREBUILT_MODULE" ]; then
   echo "ERROR: vendor_boot template contains a prebuilt module: $PREBUILT_MODULE" >&2

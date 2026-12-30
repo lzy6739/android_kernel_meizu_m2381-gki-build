@@ -4,7 +4,7 @@ set -euo pipefail
 MANIFEST="prebuilt-gki/manifest_${GKI_BUILD_ID}.xml"
 
 manifest_revision() {
-  python3 - "$MANIFEST" "$1" <<'PYTHON'
+  python3 -B - "$MANIFEST" "$1" <<'PYTHON'
 import re
 import sys
 from xml.etree import ElementTree

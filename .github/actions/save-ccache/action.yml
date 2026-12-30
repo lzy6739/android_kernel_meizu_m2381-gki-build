@@ -83,7 +83,7 @@ runs:
         OWN_PREFIX: ${{ inputs.own-prefix }}
         KEEP_KEYS: |
           ${{ steps.decide.outputs.save_key }}
-      run: python3 "${{ github.action_path }}/../../scripts/prune-ccache.py"
+      run: python3 -B "${{ github.action_path }}/../../scripts/prune-ccache.py"
 
     - name: Save ccache
       if: (success() || failure()) && steps.decide.outputs.should_save == 'true'

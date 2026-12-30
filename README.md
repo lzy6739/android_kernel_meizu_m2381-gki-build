@@ -10,13 +10,15 @@ Build orchestration and fast parallel module loader for **Meizu 20 (M2381 / SM85
 - `fastmod/`: Native ARM64 8-thread DAG `finit_module()` loader (~710 ms for 219 modules vs ~3.8 s serial `insmod`).
 - `runtime/`: Init-driven boot-time module loader and post-boot scripts (`m2381-618-loader.sh`, `m2381-payload-cleanup.sh`, `m2381-loglevel.sh`, `loader.sh`).
 - `configs/modules.load`: Ordered list of 219 runtime modules.
+- `prebuilt/`: Upstream GKI/LTS binaries and Flyme `12.7.0.0A` stock `init_boot` prefix (see [`prebuilt/README.md`](prebuilt/README.md) for SHA-256 and reproduction).
+- `templates/`: `fstab.qcom.cos17.append` ColorOS first-stage mount/overlay rules appended to `prebuilt/vendor_boot-base.tar.xz` at pack time.
 
 ## Quick Start
 
 Run the **ACK 6.18 LTS AK3 Package** or **Google GKI AK3 Package** workflow in GitHub Actions. To build out-of-tree modules against a local ACK 6.18 build directory, run:
 
    ```sh
-   python3 build.py build-modules \
+   python3 -B build.py build-modules \
      --kernel-src /path/to/ack-6.18 \
      --kernel-out /path/to/out-gki \
      --modules-src /path/to/android_kernel_meizu_m2381-modules \

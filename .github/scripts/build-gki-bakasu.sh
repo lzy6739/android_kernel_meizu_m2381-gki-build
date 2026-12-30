@@ -11,7 +11,7 @@ grep -Fxq 'CONFIG_RUST=y' out-google-bakasu/.config
 grep -Fxq 'CONFIG_CFI_ICALL_NORMALIZE_INTEGERS=y' out-google-bakasu/.config
 "${kbuild[@]}" modules_prepare
 cp prebuilt-gki/vmlinux.symvers out-google-bakasu/Module.symvers
-python3 gki-build/scripts/check-gki-module-abi.py --protected-module-list \
+python3 -B gki-build/scripts/check-gki-module-abi.py --protected-module-list \
   google-ack/bazel/modules_private.bzl > out-google-bakasu/protected_module_names_list
 
 # Android 17 6.18 GKI exports VFS symbols under the ANDROID_GKI_*
@@ -41,7 +41,7 @@ grep -qF "$GKI_NS" "$KSU_INIT"
 # init_boot has a fixed 8 MiB partition; DDK/debug-info builds of
 # kernelsu.ko do not fit. Strip debug info and verify the namespace
 # imports and vermagic survive before packaging.
-python3 gki-build/scripts/check-gki-module-abi.py --task-layout \
+python3 -B gki-build/scripts/check-gki-module-abi.py --task-layout \
   prebuilt-gki/vmlinux BakaSU/kernel/kernelsu.ko
 llvm-strip --strip-debug BakaSU/kernel/kernelsu.ko
 llvm-readelf -p .modinfo BakaSU/kernel/kernelsu.ko | grep -qF 'import_ns=ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver'
